@@ -12,8 +12,16 @@ so pooling, transactions, audit, migrations and clinic scoping apply in one
 place on every engine.
 }
 \details{
-Version 0.0 is the phase 0 skeleton: no exported functions yet. The core
-layer arrives in version 0.1 (phase 1 of the development plan).
+Version 0.1 is the core layer: configuration and a bounded pool
+(\code{\link[=brass_config]{brass_config()}}, \code{\link[=brass_pool]{brass_pool()}}), parameterised statements
+(\code{\link[=brass_query]{brass_query()}}, \code{\link[=brass_execute]{brass_execute()}}, \code{\link[=brass_insert]{brass_insert()}}), transactions with
+savepoints and bounded retry (\code{\link[=brass_transaction]{brass_transaction()}}), audit in the same
+transaction (\code{\link[=brass_audit]{brass_audit()}}) and metrics (\code{\link[=brass_metrics]{brass_metrics()}}, \code{\link[=brass_health]{brass_health()}}).
+
+Errors are classed conditions inheriting from \code{brassdb_error}:
+\code{brassdb_busy}, \code{brassdb_deadlock}, \code{brassdb_serialization},
+\code{brassdb_timeout}, \code{brassdb_constraint}, \code{brassdb_connection},
+\code{brassdb_pool_exhausted}, \code{brassdb_config}, \code{brassdb_no_pool}, \code{brassdb_sql}.
 }
 \seealso{
 Useful links:

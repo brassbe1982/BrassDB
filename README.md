@@ -7,14 +7,41 @@ calls `brass_*()` functions and never calls `DBI::dbConnect()` itself, so
 pooling, transactions with retry, in-transaction audit, versioned migrations and
 clinic scoping apply in one place, on SQLite and PostgreSQL.
 
-Status: **phase 0 (foundations)**. The package is a skeleton; the core layer
-arrives in version 0.1. See `DECISIONS.md` for the approved decisions.
+Status: **version 0.1 (phase 1, the core layer)**. See `NEWS.md` for what it
+contains and `DECISIONS.md` for the approved decisions.
+
+## Use in a Shiny app
+
+```r
+library(BrassDB)
+
+# once per R process, e.g. at the top of app.R
+brass_pool(brass_config("sqlite", path = "data/clinic.db"))
+# or: brass_config("postgres", dbname = "caims")  # host, user, password from BRASSDB_PG_* variables
+shiny::onStop(function() brass_close())
+
+server <- function(input, output, session) {
+  observeEvent(input$pay, {
+    brass_with_actor(session$userData$username, function() {
+      brass_transaction(function() {
+        inv <- brass_insert("invoices", list(patient_id = input$patient, total_amount = input$amount))
+        brass_execute("INSERT INTO payments (invoice_id, amount) VALUES (?, ?)", list(inv, input$amount))
+        brass_audit("payment_recorded", "caisse", record_id = inv, record_type = "invoice")
+      })
+    })
+  })
+}
+```
+
+Errors are classed (`brassdb_busy`, `brassdb_deadlock`, `brassdb_constraint`,
+`brassdb_pool_exhausted`, ...), so a handler can catch them with
+`tryCatch(..., brassdb_constraint = function(e) ...)`.
 
 ## Repository layout
 
 | Path | What it holds |
 |---|---|
-| `R/`, `tests/` | The package and its tests (testthat edition 3) |
+| `R/`, `tests/` | The package and its tests (testthat edition 3), run on both engines |
 | `.github/workflows/R-CMD-check.yaml` | R CMD check on Windows and Ubuntu; Ubuntu runs PostgreSQL 19 |
 | `DECISIONS.md` | Decisions D1 to D4 and the standing rules |
 | `inst/NOTICE` | Third-party licences of the imported packages |

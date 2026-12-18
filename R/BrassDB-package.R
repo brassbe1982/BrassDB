@@ -5,14 +5,18 @@
 #' so pooling, transactions, audit, migrations and clinic scoping apply in one
 #' place on every engine.
 #'
-#' Version 0.0 is the phase 0 skeleton: no exported functions yet. The core
-#' layer arrives in version 0.1 (phase 1 of the development plan).
+#' Version 0.1 is the core layer: configuration and a bounded pool
+#' ([brass_config()], [brass_pool()]), parameterised statements
+#' ([brass_query()], [brass_execute()], [brass_insert()]), transactions with
+#' savepoints and bounded retry ([brass_transaction()]), audit in the same
+#' transaction ([brass_audit()]) and metrics ([brass_metrics()], [brass_health()]).
+#'
+#' Errors are classed conditions inheriting from `brassdb_error`:
+#' `brassdb_busy`, `brassdb_deadlock`, `brassdb_serialization`,
+#' `brassdb_timeout`, `brassdb_constraint`, `brassdb_connection`,
+#' `brassdb_pool_exhausted`, `brassdb_config`, `brassdb_no_pool`, `brassdb_sql`.
 #'
 #' @keywords internal
-#' @importFrom DBI dbConnect dbDisconnect
-#' @importFrom pool dbPool poolClose
-#' @importFrom RSQLite SQLite
-#' @importFrom RPostgres Postgres
 "_PACKAGE"
 
 ## usethis namespace: start
