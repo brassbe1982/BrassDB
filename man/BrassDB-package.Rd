@@ -15,12 +15,25 @@ place on every engine.
 Version 0.0 is the phase 0 skeleton: no exported functions yet. The core
 layer arrives in version 0.1 (phase 1 of the development plan).
 }
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://github.com/brassbe1982/BrassDB}
+  \item Report bugs at \url{https://github.com/brassbe1982/BrassDB/issues}
+}
+
+}
 \author{
-\strong{Maintainer}: BRASS DIGITAL LAB \email{contact@brassdigitallab.example} [copyright holder]
+\strong{Maintainer}: Ibrahim Niankara \email{Ibrahim.niankara@aau.ac.ae}
 
 Authors:
 \itemize{
-  \item BRASS DIGITAL LAB \email{contact@brassdigitallab.example} [copyright holder]
+  \item Ibrahim Niankara \email{Ibrahim.niankara@aau.ac.ae}
+}
+
+Other contributors:
+\itemize{
+  \item BRASS Digital Lab (LLC registered in Burkina Faso, RCCM BF-OUA-01-2026-B13-02466; https://brassbe1982-bdlweb.share.connect.posit.cloud/) [funder]
 }
 
 }
