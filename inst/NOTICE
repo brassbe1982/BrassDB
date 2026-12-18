@@ -1,0 +1,19 @@
+BrassDB
+Copyright (c) 2026 BRASS DIGITAL LAB. Licensed under the MIT licence (see LICENSE).
+
+BrassDB contains no third-party source code. It imports or suggests the
+packages below, which are installed separately and keep their own licences.
+No engine source is vendored or modified (development plan, fork rules).
+
+Package     Version used   Licence               Role
+DBI         1.4.0          LGPL (>= 2.1)         Import: database interface
+pool        1.0.5          MIT                   Import: connection pooling
+RSQLite     3.54.1         LGPL (>= 2.1)         Import: SQLite driver (SQLite engine is public domain)
+RPostgres   1.5.0          MIT                   Import: PostgreSQL driver (libpq: PostgreSQL licence)
+duckdb      2.0.1          MIT                   Suggested: analytics, phase 6 only
+
+Not used: RPostgreSQL 0.7-8 (GPL-3). It was replaced by RPostgres so that
+BrassDB.enterprise can stay proprietary (DECISIONS.md, D1).
+
+Licence readings here are an engineering summary, not legal advice. Have
+counsel confirm before BrassDB or BrassDB.enterprise is distributed to a customer.

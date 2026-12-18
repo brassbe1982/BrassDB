@@ -1,0 +1,65 @@
+# R CMD check on Windows and Ubuntu. Ubuntu also runs a PostgreSQL service,
+# so tests that need a live server run there and skip elsewhere.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+name: R-CMD-check
+
+permissions: read-all
+
+jobs:
+  R-CMD-check:
+    runs-on: ${{ matrix.config.os }}
+    name: ${{ matrix.config.os }} (R ${{ matrix.config.r }})
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: windows-latest, r: 'release', postgres: false}
+          - {os: ubuntu-latest,  r: 'release', postgres: true}
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start PostgreSQL (Ubuntu)
+        if: matrix.config.postgres
+        run: |
+          docker run -d --name brassdb-pg -p 5432:5432 \
+            -e POSTGRES_PASSWORD=brassdb_ci -e POSTGRES_DB=brassdb_test \
+            --health-cmd "pg_isready -U postgres" --health-interval 2s \
+            postgres:19
+          for i in $(seq 1 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' brassdb-pg)" = "healthy" ] && break
+            sleep 2
+          done
+          docker inspect -f '{{.State.Health.Status}}' brassdb-pg
+          echo "BRASSDB_PG_HOST=localhost" >> "$GITHUB_ENV"
+          echo "BRASSDB_PG_PORT=5432" >> "$GITHUB_ENV"
+          echo "BRASSDB_PG_DB=brassdb_test" >> "$GITHUB_ENV"
+          echo "BRASSDB_PG_USER=postgres" >> "$GITHUB_ENV"
+          echo "BRASSDB_PG_PASSWORD=brassdb_ci" >> "$GITHUB_ENV"
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          upload-snapshots: true
+          build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'

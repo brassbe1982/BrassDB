@@ -1,0 +1,12 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^\.github$
+^LICENSE\.md$
+^DECISIONS\.md$
+^README\.md$
+^tools$
+^inventory$
+^bench$
+^renv$
+^renv\.lock$
+^\.lintr$

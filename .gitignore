@@ -1,0 +1,13 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+*.Rcheck/
+BrassDB_*.tar.gz
+renv/library/
+renv/staging/
+# Never commit secrets or databases
+.env
+*.db
+*.sqlite
+config/secrets*
