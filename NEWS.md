@@ -1,3 +1,33 @@
+# BrassDB 0.9.0
+
+Phase 8, part 3: the platform kit.
+
+* `brass_new_platform(path, name, title)` writes a working Shiny platform
+  with every BrassDB part already in use: pools with a report budget,
+  migrations, an audit log with a hash chain, documents with an access rule
+  and virus scanning, background jobs and exports, outbox events, live
+  screens, DuckDB analytics, clinic scoping on PostgreSQL, a worker, its own
+  tests and the script that builds its install pack. It runs at once on
+  SQLite, and on PostgreSQL when the `BRASSDB_*` variables are set.
+* Tamper-evident audit. `brass_audit_chain_setup()` adds a hash chain to the
+  audit table; `brass_audit_seal()` (run by the worker) chains new rows in
+  commit order, records the chain head in `brass_audit_anchor` and,
+  optionally, in a file outside the database; `brass_audit_verify()` finds
+  the first edited, deleted or rewritten row. Writes take no extra lock.
+  With `app_role`, the app login loses `UPDATE` and `DELETE` on the audit
+  table. `brass_doctor()` verifies the chain.
+* Document rules. `brass_document_policy(scan, access)`: a scan of every
+  upload before it becomes a document (`brass_scan_clamav()` for ClamAV; a
+  scanner that fails refuses the file), and an access rule checked before a
+  document is opened or deleted.
+* Exports as background jobs. `brass_export(sql, format = "csv" | "xlsx" |
+  "parquet")` queues a job; `brass_export_handler()` runs it on the report
+  pool, as the user who asked and in their clinic, and saves the file in the
+  document store; `brass_export_result()` gives its document id. CSV files
+  carry a byte order mark so Excel shows accents. Parquet is now an accepted
+  document type.
+* New vignette "Starting a new platform".
+
 # BrassDB 0.8.0
 
 Phase 8, part 2: live data and analytics.

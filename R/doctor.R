@@ -41,11 +41,14 @@ brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL,
   if (ctx$engine == "postgres") {
     safely("login", function() {
       r <- q1("SELECT current_user AS u, rolsuper AS su, rolbypassrls AS bypass FROM pg_roles WHERE rolname = current_user")
+      # only tables under row-level security matter: their owner bypasses it.
+      # Tables the app creates for itself (brass_runtime) are not scoped.
       owned <- q1("SELECT count(*) AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                   WHERE c.relkind = 'r' AND n.nspname = current_schema() AND pg_get_userbyid(c.relowner) = current_user")$n
+                   WHERE c.relkind = 'r' AND n.nspname = current_schema() AND pg_get_userbyid(c.relowner) = current_user
+                     AND c.relrowsecurity")$n
       scoped <- tryCatch(sum(brass_clinic_status(pool)$policy), error = function(e) 0)
       if (isTRUE(r$su)) add("login", if (scoped > 0) "fail" else "warn", sprintf("'%s' is a superuser: clinic scoping and least privilege do not apply", r$u))
-      else if (owned > 0 && scoped > 0) add("login", "fail", sprintf("'%s' owns %d tables, so row-level security does not apply to it", r$u, owned))
+      else if (owned > 0 && scoped > 0) add("login", "fail", sprintf("'%s' owns %d clinic-scoped tables, so row-level security does not apply to it", r$u, owned))
       else add("login", "ok", sprintf("'%s', not superuser%s", r$u, if (scoped > 0) sprintf(", %d clinic-scoped tables apply", scoped) else ""))
     })
     safely("timeouts", function() {

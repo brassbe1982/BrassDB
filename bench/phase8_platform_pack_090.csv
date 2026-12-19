@@ -1,0 +1,12 @@
+step,result,seconds
+new platform generated (brass_new_platform),12 files,
+pack built from the platform (deploy/pack.R),ok,
+image build incl. duckdb bslib writexl,ok,1005
+rebuild after BrassDB change,CRAN layers cached,7
+clean Docker install,doctor 12 ok 0 fail,30
+nginx serves the app,HTTP 200,
+note saved through the module as the app login (clinic 1 via RLS),1 row,
+Excel export by the worker service,done 5458 bytes,
+document access rule,other user refused; author allowed,
+audit row sealed by the worker,verified ok,
+app login deleting audit rows,refused,

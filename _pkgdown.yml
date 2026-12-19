@@ -11,7 +11,10 @@ articles:
   - clinics-documents-jobs
   - scale-and-pack
   - live-and-analytics
+  - platform-kit
 reference:
+- title: Platform kit
+  contents: [brass_new_platform, brass_audit_chain_setup, brass_document_policy, brass_scan_clamav, brass_export]
 - title: Live data and analytics
   contents: [brass_emit, brass_outbox_setup, brass_watch_table, brass_analytics_setup]
 - title: Scale and deployment

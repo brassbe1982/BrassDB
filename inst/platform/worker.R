@@ -2,6 +2,9 @@
 # sealer, analytics refresh and the nightly document check. One process, run
 # by the pack as {{name}}-worker (systemd) or the "worker" service (Docker).
 suppressPackageStartupMessages(library(BrassDB))
+# run from the app folder, however the service started us (Rscript app/worker.R)
+me <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+if (length(me)) setwd(dirname(normalizePath(me[1])))
 source("R/db.R")
 dev <- !nzchar(Sys.getenv("BRASSDB_ENGINE"))
 cfg <- if (dev) brass_config("sqlite", path = "data/{{name}}.db") else brass_config(application_name = "{{name}}/worker")

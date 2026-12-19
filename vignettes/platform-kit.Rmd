@@ -1,0 +1,98 @@
+---
+title: "Starting a new platform"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Starting a new platform}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
+```
+
+CAIMS took months to gain what a hospital system needs around its data:
+safe transactions, an audit trail, documents, background work, backups,
+clinic separation, a server install. `brass_new_platform()` gives the next
+BRASS platform all of it on day one.
+
+```{r}
+library(BrassDB)
+brass_new_platform("~/projects/pharmacie", "pharmacie", "Pharmacie Centrale")
+```
+
+Open the folder in RStudio or Positron and run `shiny::runApp()`. With no
+settings it uses SQLite in `data/`; `Rscript worker.R` in a second terminal
+runs exports, the audit sealer and analytics refreshes; `Rscript
+tests/testthat.R` runs its tests.
+
+## What is in the folder
+
+| File | Holds |
+|---|---|
+| `app.R` | a bslib page with two example modules |
+| `R/db.R` | pools (interactive and report), document rules, analytics, the user |
+| `R/mod_notes.R` | a live list, a write with its audit row and outbox event |
+| `R/mod_reports.R` | a DuckDB dashboard and an Excel export as a job |
+| `worker.R` | jobs, outbox events, audit sealing, extract refresh, document check |
+| `migrations/` | BrassDB's tables, the example table, its live trigger and clinic scope |
+| `deploy/pack.R` | builds the offline install pack |
+| `tests/` | a smoke test of all of the above |
+
+Replace the `notes` example with the platform's own tables (migrations
+numbered after 0003) and modules, and `platform_user()` with its login.
+
+## The audit chain
+
+Every `brass_audit()` row is sealed by the worker into a hash chain. If
+anyone edits, deletes or inserts a sealed row, `brass_audit_verify()`
+reports where:
+
+```{r}
+brass_audit_verify()
+#> $ok  FALSE
+#> $first_bad_seq  1284
+#> $problem  "row 1284 (audit id 1290) does not match its hash: it was changed, or a row before it was"
+```
+
+Someone able to rewrite the whole table could recompute the chain, so each
+seal also records the chain head; set `BRASSDB_AUDIT_ANCHOR_FILE` to a file
+on the backup disk and `brass_audit_verify(anchor_file = )` proves the
+database still holds what was sealed. On the server, the app login cannot
+update or delete audit rows at all.
+
+## Documents: scanning and access
+
+```{r}
+brass_document_policy(
+  scan = brass_scan_clamav(),          # apt install clamav-daemon
+  access = function(doc, actor, action) {
+    identical(actor$username, doc$created_by) ||
+      (action == "read" && "records" %in% actor$roles)
+  })
+```
+
+A file that ClamAV flags, or that cannot be scanned, never becomes a
+document. A user the rule refuses gets `brassdb_document_forbidden`.
+
+## Exports
+
+```{r}
+job <- brass_export("SELECT * FROM invoices WHERE year = ?", list(2027),
+                    format = "xlsx", name = "factures 2027")
+brass_export_result(job)   # status, then document_id once the worker is done
+```
+
+The export runs as the user who asked, in their clinic, on the report pool,
+and is kept in the document store with its checksum.
+
+## Shipping it
+
+```{r}
+# from the platform folder, with the BrassDB tarball beside it
+system("Rscript deploy/pack.R 0.1.0 ../BrassDB_0.9.0.tar.gz")
+```
+
+The pack installs on a clean server with Docker Compose or systemd, as in
+the vignette "Scaling an app and shipping it as one pack". The operations
+cockpit for running it is in the separate BrassDB.enterprise package.

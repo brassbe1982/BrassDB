@@ -32,6 +32,7 @@ brass_new_platform <- function(path, name, title = name, clinics = TRUE, process
   vars <- list(
     name = name, title = gsub("[\r\n\"]", "", title), processes = as.integer(processes),
     brassdb_version = as.character(utils::packageVersion("BrassDB")),
+    clinic_env = if (isTRUE(clinics)) '\n                   # the clinic this server serves (row-level security needs one)\n                   extra_env = c(BRASSDB_CLINIC_ID = Sys.getenv("PACK_CLINIC_ID", "1")),' else "",
     scope_line = if (isTRUE(clinics)) 'if (brass_engine(pool) == "postgres") brass_clinic_scope("notes", pool = pool)'
                  else "# no clinic scoping (made with clinics = FALSE)")
   dir.create(path, recursive = TRUE, showWarnings = FALSE)

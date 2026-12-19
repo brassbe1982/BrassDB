@@ -196,6 +196,24 @@ Source: "BrassDB development plan" (Claude Doc), approved by BRASS on
   loop, as pools did in phase 3, so `shiny::testServer()` and scripts that
   wait on the global loop do not hang.
 
+## D17. The audit chain is sealed after commit, not in the transaction
+
+- Decided: 2026-12-19, phase 8.
+- Chaining each row as it is written needs the previous row's hash, so every
+  audited transaction would wait for the one before: the global write lock
+  that 0.7.0 removed. A sealer instead chains committed rows in order, every
+  minute, and records the chain head inside and outside the database. Rows
+  are unprotected only until the next seal; the app login cannot update or
+  delete audit rows meanwhile.
+
+## D18. The operations cockpit is the first BrassDB.enterprise feature
+
+- Decided: 2026-12-19, phase 8 (follows D2 and D9).
+- `BrassDB.enterprise` 0.1.0 is a separate, proprietary package that depends
+  on MIT BrassDB. It holds the cockpit only; everything a platform needs to
+  run correctly stays in BrassDB. The cockpit reads what BrassDB already
+  records (doctor, heartbeats, metrics, jobs, outbox, extracts, audit chain).
+
 ## Fork gates
 
 None opened (D7). See the plan's "Differentiation roadmap for each dependency".

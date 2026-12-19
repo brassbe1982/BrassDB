@@ -131,6 +131,27 @@ brass_job_status(id)$status; brass_job_result(id)
   sessions, PostgreSQL logins, backups, migrations, rolling upgrades. See
   `vignette("scale-and-pack")`.
 
+## Live data and analytics (0.8.0)
+
+- `brass_emit()` records an event in the business transaction;
+  `brass_outbox_worker()` delivers it after commit, with retries.
+- `brass_live_query()` refreshes a Shiny screen when another user commits.
+- `brass_analytics()` runs dashboards on DuckDB extracts, cached, scoped by
+  clinic. See `vignette("live-and-analytics")`.
+
+## Platform kit (0.9.0)
+
+- `brass_new_platform()` starts a new BRASS platform with all of the above
+  in place, plus its worker, tests and pack script.
+- `brass_audit_seal()` / `brass_audit_verify()`: a tamper-evident audit log.
+- `brass_document_policy()` and `brass_scan_clamav()`: virus scanning and a
+  per-document access rule.
+- `brass_export()`: CSV, Excel and Parquet exports as background jobs. See
+  `vignette("platform-kit")`.
+
+The operations cockpit is in the separate, proprietary BrassDB.enterprise
+package.
+
 ## Repository layout
 
 | Path | What it holds |

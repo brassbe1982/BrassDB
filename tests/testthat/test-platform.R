@@ -9,6 +9,8 @@ test_that("a new platform is written with its parts and placeholders filled", {
   expect_false(any(grepl("{{", all, fixed = TRUE)))
   expect_true(any(grepl("Pharmacie Centrale", readLines(file.path(p, "app.R")))))
   expect_true(any(grepl("brass_clinic_scope", readLines(file.path(p, "migrations", "0003_notes_live_and_scope.R")))))
+  expect_true(any(grepl("BRASSDB_CLINIC_ID", readLines(file.path(p, "deploy", "pack.R")), fixed = TRUE)))
+  expect_silent(parse(file.path(p, "deploy", "pack.R")))
   expect_error(brass_new_platform(p, "pharma"), class = "brassdb_config")
   expect_error(brass_new_platform(tempfile(), "Bad Name"), class = "brassdb_config")
   q <- brass_new_platform(file.path(withr::local_tempdir(), "solo"), "solo", clinics = FALSE)

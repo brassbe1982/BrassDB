@@ -33,3 +33,8 @@ with the platform's login.
 
 `Rscript deploy/pack.R 0.1.0` writes `../{{name}}-0.1.0/`, an offline install
 pack: see its `PACK.md`. Upgrades: a new pack, then `upgrade.sh`.
+
+The pack sets `BRASSDB_CLINIC_ID` (from `PACK_CLINIC_ID`, 1 by default):
+with clinic scoping, a server with no clinic refuses every write to scoped
+tables. A server shared by several clinics gives each clinic's users their
+clinic with `brass_with_clinic()` at login instead.
