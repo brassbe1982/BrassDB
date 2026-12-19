@@ -27,6 +27,7 @@ Errors are classed conditions inheriting from \code{brassdb_error}:
 Useful links:
 \itemize{
   \item \url{https://github.com/brassbe1982/BrassDB}
+  \item \url{https://brassbe1982.github.io/BrassDB/}
   \item Report bugs at \url{https://github.com/brassbe1982/BrassDB/issues}
 }
 

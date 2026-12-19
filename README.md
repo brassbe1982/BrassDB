@@ -115,6 +115,22 @@ brass_job_worker(list(annual_report = function(p, job) build_report(p$year)))   
 brass_job_status(id)$status; brass_job_result(id)
 ```
 
+## Scale and one-pack deployment (0.7.0)
+
+- `brass_config(write_lock = "none")` lets PostgreSQL writers run side by
+  side; `brass_next_number()` (gap-free invoice and receipt numbers) and
+  `brass_lock()` order only what must be ordered;
+  `brass_scan_serial_patterns()` finds the code to change first.
+- `brass_workload_pools()` and `brass_with_workload("report", ...)` keep
+  reports and jobs off the connections payments use; `brass_pool_budget()`
+  sizes them for N processes.
+- `brass_heartbeat()` / `brass_runtime_status()` see every R process;
+  `brass_doctor()` checks a server end to end.
+- `brass_pack()` builds one offline install pack per platform release:
+  Docker Compose or native systemd, N R processes behind nginx with sticky
+  sessions, PostgreSQL logins, backups, migrations, rolling upgrades. See
+  `vignette("scale-and-pack")`.
+
 ## Repository layout
 
 | Path | What it holds |

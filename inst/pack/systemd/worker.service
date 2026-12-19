@@ -1,0 +1,16 @@
+[Unit]
+Description={{app}} background job worker (BrassDB)
+After=network-online.target postgresql.service
+
+[Service]
+User={{app}}
+Group={{app}}
+WorkingDirectory=/srv/{{app}}/current
+EnvironmentFile=/etc/{{app}}/{{app}}.env
+Environment=R_LIBS_SITE=/srv/{{app}}/library BRASSDB_POOL_MAX={{job_worker_pool}}
+ExecStart=/usr/bin/Rscript {{worker_script}}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

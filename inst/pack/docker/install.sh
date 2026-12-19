@@ -1,0 +1,28 @@
+#!/bin/bash
+# Install {{app}} {{version}} with Docker Compose on a clean server.
+# Usage: sudo ./install.sh        (from the pack folder)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+PACK=$(pwd)
+[ -f images.tar ] && docker load -i images.tar
+mkdir -p /var/backups/{{app}}
+# files the long-running services mount live outside the pack folder, so the
+# next pack's upgrade does not recreate the database or nginx containers
+install -d /opt/brass/{{app}}
+cp -r docker/initdb docker/nginx.conf docker/backup.sh docker/backup-once.sh /opt/brass/{{app}}/
+if [ ! -f docker/.env ]; then
+  gen() { openssl rand -hex 24; }
+  sed -e "s/@OWNER@/$(gen)/" -e "s/@APP@/$(gen)/" -e "s/@BACKUP@/$(gen)/" -e "s/@SUPER@/$(gen)/" docker/env.template > docker/.env
+  chmod 600 docker/.env
+  echo "Passwords written to $PACK/docker/.env (keep it safe, keep it out of git)."
+fi
+docker compose -f docker/compose.yaml --env-file docker/.env up -d db
+echo "Waiting for PostgreSQL..."
+until docker compose -f docker/compose.yaml --env-file docker/.env exec -T db pg_isready -U postgres >/dev/null 2>&1; do sleep 2; done
+sleep 3
+docker compose -f docker/compose.yaml --env-file docker/.env run --rm migrate
+docker compose -f docker/compose.yaml --env-file docker/.env up -d
+echo "Waiting for the app processes..."
+sleep 20
+docker compose -f docker/compose.yaml --env-file docker/.env run --rm doctor
+echo "{{app}} {{version}} is running on port {{http_port}}."

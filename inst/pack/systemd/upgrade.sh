@@ -1,0 +1,25 @@
+#!/bin/bash
+# Upgrade to this pack's version: backup, migrate, then restart the app
+# processes one at a time (sticky sessions move users of the restarting
+# process to the others). Rollback: sudo ./systemd/rollback.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+PACK=$(pwd); VERSION={{version}}
+set -a; . /etc/{{app}}/{{app}}.env; set +a
+f=/var/backups/{{app}}/{{app}}-pre-upgrade-$VERSION-$(date -u +%Y%m%dT%H%M%SZ).dump
+PGPASSWORD="$BRASS_BACKUP_PASSWORD" pg_dump -h localhost -U {{app}}_backup -d {{app}} -Fc -f "$f"
+echo "Backup: $f"
+Rscript r-packages/install.R "$PACK/r-packages" /srv/{{app}}/library
+REL=/srv/{{app}}/releases/$VERSION
+rm -rf "$REL"; install -d -o {{app}} -g {{app}} "$REL"; cp -a app scripts "$REL"/; chown -R {{app}}:{{app}} "$REL"
+readlink -f /srv/{{app}}/current > /srv/{{app}}/previous_release
+( cd "$REL" && R_LIBS_SITE=/srv/{{app}}/library BRASSDB_PG_USER={{app}}_owner BRASSDB_PG_PASSWORD=$BRASS_OWNER_PASSWORD Rscript scripts/migrate.R app/migrations )
+ln -sfn "$REL" /srv/{{app}}/current
+for port in {{ports}}; do
+  systemctl restart {{app}}@$port.service
+  for i in $(seq 1 40); do curl -fsS "http://127.0.0.1:$port/" >/dev/null 2>&1 && break; sleep 3; done
+  curl -fsS "http://127.0.0.1:$port/" >/dev/null || { echo "Process on port $port did not come back. Run ./systemd/rollback.sh"; exit 1; }
+  echo "process $port: up"
+done
+{{worker_restart}}
+( cd "$REL" && R_LIBS_SITE=/srv/{{app}}/library Rscript scripts/doctor.R )

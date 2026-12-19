@@ -46,6 +46,15 @@
 #'   runs `pg_dump` as. Tables with clinic scoping (row-level security) need a
 #'   login that bypasses it (`BYPASSRLS`), or the dump fails rather than miss
 #'   rows. `NULL` (default): the pool's own login.
+#' @param write_lock How write transactions are ordered on PostgreSQL.
+#'   `"database"`: every write transaction takes one database-wide advisory
+#'   lock, so writers run one at a time as under SQLite's `BEGIN IMMEDIATE`.
+#'   Safe for code written for SQLite (for example numbering with
+#'   `MAX() + 1`), but writers queue. `"none"`: PostgreSQL's own row locks
+#'   only, so writers run side by side; use [brass_lock()] or
+#'   [brass_next_number()] where order matters, and
+#'   [brass_scan_serial_patterns()] to find those places. Default:
+#'   `"database"` when `sqlite_compat` is on, else `"none"`. Ignored on SQLite.
 #' @param file Optional DCF settings file.
 #' @param ... Further PostgreSQL connection arguments passed to [RPostgres::Postgres()]
 #'   connections, such as `sslmode`.
@@ -63,7 +72,7 @@ brass_config <- function(engine = NULL, path = NULL,
                          max_retries = NULL, retry_base_ms = NULL, audit_table = NULL,
                          sqlite_compat = NULL, schema = NULL, local_tz = NULL,
                          clinic_id = NULL, backup_user = NULL, backup_password = NULL,
-                         file = NULL, ...) {
+                         write_lock = NULL, file = NULL, ...) {
   given <- list(engine = engine, path = path, host = host, port = port, dbname = dbname,
                 user = user, password = password, pool_min = pool_min, pool_max = pool_max,
                 checkout_timeout = checkout_timeout, idle_timeout = idle_timeout,
@@ -74,7 +83,8 @@ brass_config <- function(engine = NULL, path = NULL,
                 application_name = application_name, max_retries = max_retries,
                 retry_base_ms = retry_base_ms, audit_table = audit_table,
                 sqlite_compat = sqlite_compat, schema = schema, local_tz = local_tz,
-                clinic_id = clinic_id, backup_user = backup_user, backup_password = backup_password)
+                clinic_id = clinic_id, backup_user = backup_user, backup_password = backup_password,
+                write_lock = write_lock)
   given <- given[!vapply(given, is.null, logical(1))]
 
   file <- file %||% env_or_null("BRASSDB_CONFIG")
@@ -84,7 +94,8 @@ brass_config <- function(engine = NULL, path = NULL,
               port = "BRASSDB_PG_PORT", dbname = "BRASSDB_PG_DB", user = "BRASSDB_PG_USER",
               password = "BRASSDB_PG_PASSWORD", pool_max = "BRASSDB_POOL_MAX",
               checkout_timeout = "BRASSDB_CHECKOUT_TIMEOUT", clinic_id = "BRASSDB_CLINIC_ID",
-              backup_user = "BRASSDB_PG_BACKUP_USER", backup_password = "BRASSDB_PG_BACKUP_PASSWORD")
+              backup_user = "BRASSDB_PG_BACKUP_USER", backup_password = "BRASSDB_PG_BACKUP_PASSWORD",
+              write_lock = "BRASSDB_WRITE_LOCK")
   from_env <- lapply(env, env_or_null)
   from_env <- from_env[!vapply(from_env, is.null, logical(1))]
 
@@ -110,6 +121,10 @@ brass_config <- function(engine = NULL, path = NULL,
   cfg$foreign_keys <- as.logical(cfg$foreign_keys)
   cfg$sqlite_compat <- isTRUE(as.logical(cfg$sqlite_compat))
   if (!is.null(cfg$clinic_id)) cfg$clinic_id <- check_clinic_id(cfg$clinic_id)
+  # left NULL when not given: write_lock_of() then follows sqlite_compat,
+  # even if a caller changes sqlite_compat on the object afterwards
+  if (!is.null(cfg$write_lock) && !cfg$write_lock %in% c("database", "none"))
+    brass_abort("Invalid BrassDB configuration: `write_lock` must be \"database\" or \"none\".", class = "brassdb_config")
   validate_config(cfg)
   structure(cfg, class = "brass_config")
 }
@@ -143,6 +158,9 @@ env_or_null <- function(name) {
 }
 
 `%||%` <- function(x, y) if (is.null(x)) y else x
+
+# "database": one advisory lock per write transaction; "none": row locks only
+write_lock_of <- function(cfg) cfg$write_lock %||% (if (isTRUE(cfg$sqlite_compat)) "database" else "none")
 
 #' @export
 print.brass_config <- function(x, ...) {

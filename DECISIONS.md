@@ -126,6 +126,51 @@ Source: "BrassDB development plan" (Claude Doc), approved by BRASS on
   feature can move to the enterprise package later only if it was never
   published under MIT, so new closed features are kept out of this repository.
 
+## D10. Phase 8 order: one pack and scale first
+
+- Decided: 2026-12-19, by BRASS (decision card in the assessment thread).
+- Context: the assessment of 0.6.0 against the architecture specification
+  found the layer sound but scale unproven (250 virtual users), PostgreSQL
+  writes serialized by the compatibility lock, one R process per app under
+  Shiny Server open source, no analytics path, and a hand-installed server.
+  BRASS asked that BrassDB ship with each platform as one pack and cover
+  storage, retrieval and analytics.
+- Decision: 0.7.0 builds native writes, workload budgets, the multi-process
+  runtime and the install pack; 0.8.0 adds the outbox, live reactives and
+  analytics (DuckDB). CAIMS stays frozen until after its 1 January 2027
+  go-live.
+
+## D11. Write ordering on PostgreSQL: opt-in native mode
+
+- Decided: 2026-12-19, phase 8.
+- `write_lock = "database"` stays the default on `sqlite_compat` pools,
+  because CAIMS and other SQLite-born apps number records with
+  `MAX() + 1`. `write_lock = "none"` is opt-in per app once
+  `brass_scan_serial_patterns()` hits are replaced by `brass_next_number()`
+  or `brass_lock()`. Plain PostgreSQL pools never took the lock.
+- `brass_next_number()` uses a counter row, not a PostgreSQL sequence:
+  sequences leave gaps on rollback, and invoice numbering must be gap-free.
+
+## D12. Multi-process serving without Shiny Server Pro
+
+- Decided: 2026-12-19, phase 8.
+- Shiny Server open source runs one R process per app; several processes
+  per app is a Pro feature. Packs instead run N plain `shiny::runApp()`
+  processes behind nginx (open source) with a sticky cookie hashed by
+  `hash ... consistent`, so a Shiny session and its uploads and downloads
+  stay on one process. No licence cost, the same layout on Docker and
+  systemd.
+
+## D13. One pack, two targets
+
+- Decided: 2026-12-19, phase 8.
+- `brass_pack()` writes one folder per platform release with a Docker
+  Compose target and a native systemd target. Docker is the default for
+  repeatable customer servers and offline installs (images saved to
+  `images.tar`); native suits a server already run with systemd, such as the
+  phase 5 clinic server design. Secrets are generated on the server at
+  install time and never enter a pack.
+
 ## Fork gates
 
 None opened (D7). See the plan's "Differentiation roadmap for each dependency".

@@ -370,9 +370,11 @@ unique_keys <- function(con, table) {
 #' Run it once per database, as a role allowed to create schemas.
 #'
 #' @param pool Pool name of a PostgreSQL pool.
+#' @param grant_to Logins that will use the functions (the app's login when
+#'   the installer is the owner), granted `USAGE` on the schema.
 #' @return `TRUE` invisibly.
 #' @export
-brass_install_sqlite_compat <- function(pool = "default") {
+brass_install_sqlite_compat <- function(pool = "default", grant_to = character()) {
   ctx <- get_ctx(pool)
   if (ctx$engine != "postgres") brass_abort("brass_install_sqlite_compat() needs a PostgreSQL pool.", class = "brassdb_config")
   file <- system.file("sql", "postgres_sqlite_compat.sql", package = "BrassDB")
@@ -381,6 +383,10 @@ brass_install_sqlite_compat <- function(pool = "default") {
   brass_with_connection(function(con) {
     raw <- methods::getMethod("dbSendQuery", "PqConnection")
     for (s in stmts) { r <- raw(con, s, immediate = TRUE); DBI::dbClearResult(r) }
+    for (g in grant_to) {
+      r <- raw(con, paste("GRANT USAGE ON SCHEMA brass_compat TO", DBI::dbQuoteIdentifier(con, g)), immediate = TRUE)
+      DBI::dbClearResult(r)
+    }
   }, pool = ctx)
   invisible(TRUE)
 }

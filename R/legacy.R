@@ -289,10 +289,13 @@ brass_rollback <- function(con) {
 
 # Code written for SQLite relies on BEGIN IMMEDIATE letting one writer in at a
 # time (for example to number invoices with MAX() + 1). On a sqlite_compat
-# PostgreSQL pool the same transactions take one advisory lock per database,
-# so they keep that guarantee; readers are not blocked.
+# PostgreSQL pool with write_lock = "database" the same transactions take one
+# advisory lock per database, so they keep that guarantee; readers are not
+# blocked. write_lock = "none" leaves ordering to row locks, brass_lock() and
+# brass_next_number().
 compat_immediate_lock <- function(ctx, con, sqlite_mode) {
-  if (sqlite_mode == "immediate" && inherits(con, "BrassCompatConnection"))
+  if (sqlite_mode == "immediate" && inherits(con, "BrassCompatConnection") &&
+      identical(write_lock_of(ctx$config), "database"))
     tx_exec(ctx, con, "SELECT pg_advisory_xact_lock(4242004)")
   invisible(NULL)
 }

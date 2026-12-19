@@ -1,0 +1,24 @@
+# One {{app}} app process; the instance is its port: {{app}}@3838.service ...
+[Unit]
+Description={{app}} app process on port %i (BrassDB pack {{version}})
+After=network-online.target postgresql.service
+Wants=postgresql.service
+PartOf={{app}}.target
+
+[Service]
+User={{app}}
+Group={{app}}
+WorkingDirectory=/srv/{{app}}/current
+EnvironmentFile=/etc/{{app}}/{{app}}.env
+Environment=PORT=%i HOST=127.0.0.1 BRASS_APP_DIR=/srv/{{app}}/current/app R_LIBS_SITE=/srv/{{app}}/library
+ExecStart=/usr/bin/Rscript scripts/run_app.R
+Restart=always
+RestartSec=3
+# keep one runaway R process from taking the whole server
+MemoryMax={{memory_max}}
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy={{app}}.target

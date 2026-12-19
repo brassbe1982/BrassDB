@@ -33,6 +33,7 @@ brass_config(
   clinic_id = NULL,
   backup_user = NULL,
   backup_password = NULL,
+  write_lock = NULL,
   file = NULL,
   ...
 )
@@ -90,6 +91,16 @@ SQLite; see \code{\link[=brass_sqlite_sql]{brass_sqlite_sql()}}.}
 runs \code{pg_dump} as. Tables with clinic scoping (row-level security) need a
 login that bypasses it (\code{BYPASSRLS}), or the dump fails rather than miss
 rows. \code{NULL} (default): the pool's own login.}
+
+\item{write_lock}{How write transactions are ordered on PostgreSQL.
+\code{"database"}: every write transaction takes one database-wide advisory
+lock, so writers run one at a time as under SQLite's \verb{BEGIN IMMEDIATE}.
+Safe for code written for SQLite (for example numbering with
+\code{MAX() + 1}), but writers queue. \code{"none"}: PostgreSQL's own row locks
+only, so writers run side by side; use \code{\link[=brass_lock]{brass_lock()}} or
+\code{\link[=brass_next_number]{brass_next_number()}} where order matters, and
+\code{\link[=brass_scan_serial_patterns]{brass_scan_serial_patterns()}} to find those places. Default:
+\code{"database"} when \code{sqlite_compat} is on, else \code{"none"}. Ignored on SQLite.}
 
 \item{file}{Optional DCF settings file.}
 

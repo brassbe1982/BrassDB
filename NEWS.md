@@ -1,3 +1,49 @@
+# BrassDB 0.7.0
+
+Phase 8, part 1: one pack and scale.
+
+* Native PostgreSQL writes. `brass_config(write_lock = "none")` (or
+  `BRASSDB_WRITE_LOCK`) drops the database-wide advisory lock that
+  `sqlite_compat` pools take for SQLite-style code, so writers run side by
+  side under PostgreSQL's row locks. The default stays `"database"` on
+  `sqlite_compat` pools, so nothing changes for an app until it opts in.
+* `brass_lock(key)`: a lock on one key (an invoice series, a patient) for
+  the rest of the transaction; other keys do not wait.
+* `brass_next_number(series)`: gap-free numbers for invoices and receipts in
+  table `brass_counters`, one row lock per series; a rolled-back transaction
+  gives its number back. Replaces `MAX(number) + 1`.
+* `brass_scan_serial_patterns(dir)`: lists code that relies on one writer at
+  a time (`MAX() + 1`, `COUNT(*) + 1`, `last_insert_rowid()`, balances read
+  then written) before an app moves to `write_lock = "none"`.
+* Workload budgets. `brass_workload_pools()` opens an interactive pool and
+  one pool per workload (`"default@report"`, `"default@job"`) with their own
+  `pool_max` and statement timeout; `brass_with_workload("report", ...)`
+  routes every `brass_*()` call inside it, unchanged, to that pool.
+* `brass_pool_budget()`: per-process budgets that fit N app processes, job
+  workers and an admin reserve into `max_connections`.
+* Cross-process health. `brass_heartbeat()`, `brass_runtime_start()`,
+  `brass_runtime_status()`, `brass_runtime_prune()`: each R process writes
+  its pools' metrics to `brass_runtime`, so one call sees the whole server.
+* `brass_doctor()`: one post-install check of connection, login privileges
+  and row-level security, timeouts, connection budget, WAL archiving, newest
+  backup, pending migrations, document store, stuck jobs and heartbeats.
+* `brass_pack()`: one offline install pack per platform release. It holds
+  the app (without data or secrets), every R package as source in a local
+  repository, and two install targets from the same files: Docker Compose
+  (PostgreSQL, N app containers, nginx, backups, migrate and doctor tools,
+  `build-images.sh` to save the images for an offline server) and native
+  Ubuntu services (`<app>@<port>.service`, a target, nginx, a backup timer).
+  Both put N R processes behind nginx with sticky sessions (a cookie hash,
+  no Shiny Server Pro needed), generate passwords on the server, create
+  owner, app and backup logins, run migrations, and end with
+  `brass_doctor()`. Upgrades back up first, migrate, and restart one process
+  at a time; a rollback script returns to the previous release.
+* `brass_install_sqlite_compat(grant_to = )` grants the app's login use of
+  the `brass_compat` schema when the owner installs it.
+* `tools/shiny_load/`: a load test over the real Shiny protocol (page, then
+  websocket, through nginx) with a clinic-like app, and its results in
+  `bench/phase8_shiny_load.csv`.
+
 # BrassDB 0.6.0
 
 Phase 7 preparation (no change to behaviour).

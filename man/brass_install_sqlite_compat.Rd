@@ -4,10 +4,13 @@
 \alias{brass_install_sqlite_compat}
 \title{Install the SQLite compatibility functions in PostgreSQL}
 \usage{
-brass_install_sqlite_compat(pool = "default")
+brass_install_sqlite_compat(pool = "default", grant_to = character())
 }
 \arguments{
 \item{pool}{Pool name of a PostgreSQL pool.}
+
+\item{grant_to}{Logins that will use the functions (the app's login when
+the installer is the owner), granted \code{USAGE} on the schema.}
 }
 \value{
 \code{TRUE} invisibly.

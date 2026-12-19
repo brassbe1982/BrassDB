@@ -1,6 +1,6 @@
 Package: BrassDB
 Title: Governed Database Access Layer for Enterprise 'shiny' Applications
-Version: 0.6.0
+Version: 0.7.0
 Authors@R: c(
     person("Ibrahim", "Niankara", role = c("aut", "cre"),
            email = "Ibrahim.niankara@aau.ac.ae"),
@@ -10,7 +10,10 @@ Description: One database-access layer for 'shiny' applications built by
     BRASS DIGITAL LAB. It provides bounded connection pools, transactions
     with retry, in-transaction audit, versioned migrations and clinic
     scoping across 'SQLite' and 'PostgreSQL', on top of 'DBI', 'pool',
-    'RSQLite' and 'RPostgres'.
+    'RSQLite' and 'RPostgres'. It scales an app across several R processes
+    with keyed locks, gap-free numbering, separate connection budgets for
+    interactive, report and job work, and cross-process health checks, and
+    builds one offline install pack per platform release.
 License: MIT + file LICENSE
 URL: https://github.com/brassbe1982/BrassDB, https://brassbe1982.github.io/BrassDB/
 BugReports: https://github.com/brassbe1982/BrassDB/issues

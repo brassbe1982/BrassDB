@@ -9,7 +9,10 @@ articles:
   contents:
   - postgres-migration
   - clinics-documents-jobs
+  - scale-and-pack
 reference:
+- title: Scale and deployment
+  contents: [brass_lock, brass_next_number, brass_scan_serial_patterns, brass_workload_pools, brass_pool_budget, brass_heartbeat, brass_doctor, brass_pack]
 - title: Pools and configuration
   contents: [brass_config, brass_pool, brass_pools, brass_pool_for, brass_close, brass_close_path, brass_engine, brass_engines, brass_health]
 - title: Queries and transactions

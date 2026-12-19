@@ -1,0 +1,6 @@
+[Unit]
+Description=All {{app}} app processes ({{processes}})
+Wants={{unit_list}}
+
+[Install]
+WantedBy=multi-user.target

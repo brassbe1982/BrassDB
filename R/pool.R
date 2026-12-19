@@ -86,6 +86,14 @@ brass_pools <- function() names(.brass$pools)
 
 get_ctx <- function(pool) {
   if (inherits(pool, "environment") && !is.null(pool$pool)) return(pool)
+  wl <- .brass$workload
+  if (!is.null(wl) && is.character(pool) && length(pool) == 1 && !grepl("@", pool, fixed = TRUE)) {
+    # brass_with_workload(): route to the workload's own pool, unless a
+    # transaction is already open on the base pool (it keeps its connection)
+    routed <- .brass$pools[[paste0(pool, "@", wl)]]
+    base <- .brass$pools[[pool]]
+    if (!is.null(routed) && (is.null(base) || is.null(base$tx_con))) return(routed)
+  }
   ctx <- .brass$pools[[pool]]
   if (is.null(ctx)) brass_abort(sprintf("No BrassDB pool named '%s'. Call brass_pool() first.", pool),
                                 class = "brassdb_no_pool")
