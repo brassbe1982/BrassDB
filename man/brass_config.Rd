@@ -31,6 +31,8 @@ brass_config(
   schema = NULL,
   local_tz = NULL,
   clinic_id = NULL,
+  backup_user = NULL,
+  backup_password = NULL,
   file = NULL,
   ...
 )
@@ -83,6 +85,11 @@ SQLite; see \code{\link[=brass_sqlite_sql]{brass_sqlite_sql()}}.}
 \item{clinic_id}{The clinic (site) this pool works for; see
 \code{\link[=brass_with_clinic]{brass_with_clinic()}}. On PostgreSQL every connection sets
 \code{brass.clinic_id} to it. \code{NULL} (default) sets none.}
+
+\item{backup_user, backup_password}{PostgreSQL: the login \code{\link[=brass_backup]{brass_backup()}}
+runs \code{pg_dump} as. Tables with clinic scoping (row-level security) need a
+login that bypasses it (\code{BYPASSRLS}), or the dump fails rather than miss
+rows. \code{NULL} (default): the pool's own login.}
 
 \item{file}{Optional DCF settings file.}
 

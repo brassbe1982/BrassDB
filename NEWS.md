@@ -19,6 +19,11 @@ Phase 5: multi-clinic and documents.
   `brass_job_result()`, `brass_job_cancel()`, `brass_job_worker()`,
   `brass_job_recover()`, `brass_job_setup()`. Workers in separate processes
   claim jobs with `FOR UPDATE SKIP LOCKED` on PostgreSQL.
+* `brass_config(backup_user, backup_password)` (`BRASSDB_PG_BACKUP_USER`,
+  `BRASSDB_PG_BACKUP_PASSWORD`): `brass_backup()` runs `pg_dump` and counts
+  rows as that login. With clinic scoping, it must bypass row-level security
+  (`BYPASSRLS`); a login that cannot read every row now gets a clear error
+  instead of pg_dump's.
 * New imports: `openssl` (SHA-256) and `jsonlite` (job payloads), both MIT.
 
 # BrassDB 0.4.1

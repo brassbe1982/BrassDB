@@ -26,12 +26,19 @@ brass_backup <- function(file, pool = "default", pg_dump = Sys.which("pg_dump"))
     }, pool = pool)
     check_sqlite_file(file)
   } else {
-    pg_run(ctx, pg_dump, c("--format=custom", "--no-owner", "--no-privileges", paste0("--file=", file)))
+    out <- tryCatch(pg_run(ctx, pg_dump, c("--format=custom", "--no-owner", "--no-privileges", paste0("--file=", file)), as_backup = TRUE),
+                    error = function(e) {
+                      if (grepl("row-level security", conditionMessage(e), fixed = TRUE))
+                        brass_abort(paste("pg_dump cannot read every row: tables have row-level security (clinic scoping).",
+                                          "Back up with a login that bypasses it: set `backup_user` (BRASSDB_PG_BACKUP_USER) to a role with BYPASSRLS."),
+                                    class = "brassdb_backup", parent = e)
+                      stop(e)
+                    })
     pg_list_archive(ctx, file)
   }
   manifest <- list(engine = ctx$engine, created = format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "UTC"),
                    bytes = file.size(file), sha256 = file_hash(file))
-  counts <- table_counts(ctx)
+  counts <- table_counts(ctx, as_backup = TRUE)
   manifest$tables <- paste(names(counts), counts, sep = "=", collapse = ";")
   write.dcf(as.data.frame(manifest, stringsAsFactors = FALSE), paste0(file, ".manifest"))
   invisible(manifest)
@@ -151,13 +158,31 @@ brass_check_backup <- function(file, pool = "default", tables = NULL) {
   all(vapply(tables, function(t) any(grepl(paste0(" ", t, " "), data, fixed = TRUE)), logical(1)))
 }
 
-table_counts <- function(ctx) {
+# Row counts per table. With `as_backup` and a backup login configured, they
+# are read as that login, which sees every row (row-level security bypassed),
+# as pg_dump does.
+table_counts <- function(ctx, as_backup = FALSE) {
+  if (ctx$engine == "postgres" && isTRUE(as_backup) && !is.null(ctx$config$backup_user)) {
+    cfg <- ctx$config
+    con <- do.call(DBI::dbConnect, c(list(RPostgres::Postgres()), pg_args(cfg, cfg$backup_user, cfg$backup_password)))
+    on.exit(DBI::dbDisconnect(con))
+    if (cfg$schema != "public") DBI::dbExecute(con, paste0("SET search_path = ", DBI::dbQuoteIdentifier(con, cfg$schema)))
+    tabs <- DBI::dbGetQuery(con, "SELECT tablename AS name FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename")$name
+    return(vapply(tabs, function(t) as.integer(DBI::dbGetQuery(con, sprintf("SELECT COUNT(*) AS n FROM %s", DBI::dbQuoteIdentifier(con, t)))$n), 1L))
+  }
   tabs <- if (ctx$engine == "sqlite") {
     brass_query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name", pool = ctx)$name
   } else {
     brass_query("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name", pool = ctx)$name
   }
   vapply(tabs, function(t) as.integer(brass_query(sprintf("SELECT COUNT(*) AS n FROM %s", brass_ident(t, pool = ctx)), pool = ctx)$n), 1L)
+}
+
+pg_args <- function(cfg, user, password) {
+  a <- list(host = cfg$host, port = cfg$port, dbname = cfg$dbname, user = user)
+  if (!is.null(password)) a$password <- password
+  extra <- cfg$extra[intersect(names(cfg$extra), c("sslmode", "options", "sslrootcert"))]
+  c(a, extra)
 }
 
 manifest_counts <- function(x) {
@@ -173,10 +198,12 @@ file_hash <- function(f) {
 
 # Run a PostgreSQL client tool with the pool's connection settings. The
 # password goes through PGPASSWORD for this call only, never on the command line.
-pg_run <- function(ctx, tool, args, dbname_arg = TRUE) {
+pg_run <- function(ctx, tool, args, dbname_arg = TRUE, as_backup = FALSE) {
   if (!nzchar(tool)) brass_abort("PostgreSQL client tool not found; install the PostgreSQL client or pass its path.",
                                  class = "brassdb_backup")
   cfg <- ctx$config
+  # pg_dump runs as the backup login when one is set (it must see every row)
+  if (isTRUE(as_backup) && !is.null(cfg$backup_user)) { cfg$user <- cfg$backup_user; cfg$password <- cfg$backup_password }
   conn <- c(paste0("--host=", cfg$host), paste0("--port=", cfg$port))
   if (!is.null(cfg$user)) conn <- c(conn, paste0("--username=", cfg$user))
   if (dbname_arg) conn <- c(conn, paste0("--dbname=", cfg$dbname))

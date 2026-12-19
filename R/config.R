@@ -42,6 +42,10 @@
 #' @param clinic_id The clinic (site) this pool works for; see
 #'   [brass_with_clinic()]. On PostgreSQL every connection sets
 #'   `brass.clinic_id` to it. `NULL` (default) sets none.
+#' @param backup_user,backup_password PostgreSQL: the login [brass_backup()]
+#'   runs `pg_dump` as. Tables with clinic scoping (row-level security) need a
+#'   login that bypasses it (`BYPASSRLS`), or the dump fails rather than miss
+#'   rows. `NULL` (default): the pool's own login.
 #' @param file Optional DCF settings file.
 #' @param ... Further PostgreSQL connection arguments passed to [RPostgres::Postgres()]
 #'   connections, such as `sslmode`.
@@ -58,7 +62,8 @@ brass_config <- function(engine = NULL, path = NULL,
                          idle_in_transaction_timeout_ms = NULL, application_name = NULL,
                          max_retries = NULL, retry_base_ms = NULL, audit_table = NULL,
                          sqlite_compat = NULL, schema = NULL, local_tz = NULL,
-                         clinic_id = NULL, file = NULL, ...) {
+                         clinic_id = NULL, backup_user = NULL, backup_password = NULL,
+                         file = NULL, ...) {
   given <- list(engine = engine, path = path, host = host, port = port, dbname = dbname,
                 user = user, password = password, pool_min = pool_min, pool_max = pool_max,
                 checkout_timeout = checkout_timeout, idle_timeout = idle_timeout,
@@ -69,7 +74,7 @@ brass_config <- function(engine = NULL, path = NULL,
                 application_name = application_name, max_retries = max_retries,
                 retry_base_ms = retry_base_ms, audit_table = audit_table,
                 sqlite_compat = sqlite_compat, schema = schema, local_tz = local_tz,
-                clinic_id = clinic_id)
+                clinic_id = clinic_id, backup_user = backup_user, backup_password = backup_password)
   given <- given[!vapply(given, is.null, logical(1))]
 
   file <- file %||% env_or_null("BRASSDB_CONFIG")
@@ -78,7 +83,8 @@ brass_config <- function(engine = NULL, path = NULL,
   env <- list(engine = "BRASSDB_ENGINE", path = "BRASSDB_PATH", host = "BRASSDB_PG_HOST",
               port = "BRASSDB_PG_PORT", dbname = "BRASSDB_PG_DB", user = "BRASSDB_PG_USER",
               password = "BRASSDB_PG_PASSWORD", pool_max = "BRASSDB_POOL_MAX",
-              checkout_timeout = "BRASSDB_CHECKOUT_TIMEOUT", clinic_id = "BRASSDB_CLINIC_ID")
+              checkout_timeout = "BRASSDB_CHECKOUT_TIMEOUT", clinic_id = "BRASSDB_CLINIC_ID",
+              backup_user = "BRASSDB_PG_BACKUP_USER", backup_password = "BRASSDB_PG_BACKUP_PASSWORD")
   from_env <- lapply(env, env_or_null)
   from_env <- from_env[!vapply(from_env, is.null, logical(1))]
 
@@ -142,6 +148,7 @@ env_or_null <- function(name) {
 print.brass_config <- function(x, ...) {
   shown <- unclass(x)
   if (!is.null(shown$password)) shown$password <- "<hidden>"
+  if (!is.null(shown$backup_password)) shown$backup_password <- "<hidden>"
   shown$extra <- NULL
   cat("<brass_config>", shown$engine, "\n")
   keys <- setdiff(names(shown), "engine")
