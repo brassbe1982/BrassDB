@@ -61,6 +61,7 @@ brass_document_put <- function(file, original_name = basename(file), category = 
   sha <- file_sha256(staged)
   size <- file.size(staged)
   if (size > max_bytes) brass_abort("The file changed while it was stored.", class = "brassdb_document")
+  document_scan(staged, list(original_name = original_name, extension = ext, size_bytes = size, mime_type = mime, sha256 = sha))
   blob <- blob_path(root, sha)
   if (file.exists(blob) && identical(file_sha256(blob), sha)) {
     unlink(staged)
@@ -99,6 +100,7 @@ brass_document_get <- function(id, verify = TRUE, dest = NULL, store = NULL, poo
   root <- document_root(store)
   d <- brass_document_info(id, pool = pool)
   if (!nrow(d) || !is.na(d$deleted_at)) brass_abort(paste("No document", id), class = "brassdb_document_missing")
+  document_access(d, "read")
   blob <- blob_path(root, d$sha256)
   if (!file.exists(blob)) brass_abort(sprintf("The file of document %s is missing from the store.", id), class = "brassdb_document_missing")
   if (isTRUE(verify) && !identical(file_sha256(blob), d$sha256))
@@ -125,6 +127,7 @@ brass_document_delete <- function(id, purge = FALSE, store = NULL, pool = "defau
   root <- document_root(store)
   d <- brass_document_info(id, pool = pool)
   if (!nrow(d)) return(invisible(FALSE))
+  document_access(d, if (isTRUE(purge)) "purge" else "delete")
   if (!isTRUE(purge)) {
     n <- brass_execute("UPDATE brass_documents SET deleted_at = ?, deleted_by = ? WHERE id = ? AND deleted_at IS NULL",
                        list(utc_now(), brass_actor()$username %||% NA_character_, as.numeric(id)), pool = pool)
@@ -135,6 +138,64 @@ brass_document_delete <- function(id, purge = FALSE, store = NULL, pool = "defau
   left <- brass_query("SELECT COUNT(*) AS n FROM brass_documents WHERE sha256 = ?", list(d$sha256), pool = pool)$n
   if (left == 0) unlink(blob_path(root, d$sha256))
   invisible(TRUE)
+}
+
+#' Scan and access rules for documents
+#'
+#' Two functions an app or a platform sets once, at start-up, that every
+#' document call then obeys.
+#'
+#' `scan(path, info)` runs on each upload after it is copied into the store's
+#' staging folder and before it becomes a document. It returns `TRUE` for a
+#' clean file, or `FALSE` or a text reason to refuse it. An error refuses the
+#' file too: a scanner that cannot run must not let files through.
+#' [brass_scan_clamav()] makes one from ClamAV.
+#'
+#' `access(doc, actor, action)` runs before [brass_document_get()] and
+#' [brass_document_delete()]: `doc` is the document's row, `actor` the
+#' current [brass_actor()] (or `NULL`), `action` is `"read"`, `"delete"` or
+#' `"purge"`. It returns `TRUE` to allow. Clinic scoping still applies
+#' first; this decides, for example, that only the treating doctor and the
+#' medical records office open a lab result.
+#'
+#' @param scan,access Functions as above, or `NULL` for none.
+#' @return The previous rules, invisibly, so a test can put them back.
+#' @export
+#' @examples
+#' old <- brass_document_policy(
+#'   access = function(doc, actor, action) action == "read" || identical(actor$username, "admin"))
+#' brass_document_policy(old$scan, old$access)
+brass_document_policy <- function(scan = NULL, access = NULL) {
+  for (f in list(scan, access)) if (!is.null(f) && !is.function(f))
+    brass_abort("`scan` and `access` must be functions or NULL.", class = "brassdb_config")
+  old <- .brass$document_policy %||% list(scan = NULL, access = NULL)
+  .brass$document_policy <- list(scan = scan, access = access)
+  invisible(old)
+}
+
+#' Scan uploads with ClamAV
+#'
+#' Returns a `scan` function for [brass_document_policy()] that runs
+#' `clamdscan` (the ClamAV daemon, fast) or `clamscan` on each upload. Exit
+#' status 0 is clean, 1 is a virus (the file is refused with ClamAV's
+#' finding), anything else is an error and refuses the file as well.
+#'
+#' @param command `"clamdscan"` (default; needs `clamav-daemon` running) or
+#'   `"clamscan"`, or a full path.
+#' @param args Extra arguments. `clamdscan` gets `--fdpass` so the daemon can
+#'   read files it has no permission for.
+#' @return A function `function(path, info)`.
+#' @export
+brass_scan_clamav <- function(command = "clamdscan", args = NULL) {
+  force(command)
+  args <- args %||% c("--no-summary", if (grepl("clamdscan", command)) "--fdpass")
+  function(path, info) {
+    out <- suppressWarnings(system2(command, c(args, shQuote(path)), stdout = TRUE, stderr = TRUE))
+    status <- attr(out, "status") %||% 0L
+    if (status == 0L) return(TRUE)
+    if (status == 1L) return(paste("virus found:", sub("^.*: ", "", paste(out, collapse = " "))))
+    stop(sprintf("%s failed (status %s): %s", command, status, paste(out, collapse = " ")))
+  }
 }
 
 #' Check the document store against its metadata
@@ -268,6 +329,24 @@ random_name <- function() paste(as.character(openssl::rand_bytes(12)), collapse 
 utc_now <- function() format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "UTC")
 
 # test seam: options(brassdb.document_hook = function(stage, sha) ...)
+document_scan <- function(path, info) {
+  f <- .brass$document_policy$scan
+  if (is.null(f)) return(invisible(TRUE))
+  r <- tryCatch(f(path, info), error = function(e) paste("the scanner failed:", conditionMessage(e)))
+  if (isTRUE(r)) return(invisible(TRUE))
+  why <- if (is.character(r) && length(r) == 1) r else "refused by the scan rule"
+  brass_abort(sprintf("The file '%s' was refused: %s", info$original_name, why), class = "brassdb_document_rejected")
+}
+
+document_access <- function(doc, action) {
+  f <- .brass$document_policy$access
+  if (is.null(f)) return(invisible(TRUE))
+  ok <- tryCatch(isTRUE(f(as.list(doc[1, , drop = FALSE]), brass_actor(), action)), error = function(e) FALSE)
+  if (!ok) brass_abort(sprintf("%s may not %s document %s.", brass_actor()$username %||% "This user", action, doc$id[1]),
+                       class = "brassdb_document_forbidden")
+  invisible(TRUE)
+}
+
 document_hook <- function(stage, sha) {
   h <- getOption("brassdb.document_hook")
   if (is.function(h)) h(stage, sha)

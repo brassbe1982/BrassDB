@@ -130,6 +130,15 @@ brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL,
         sprintf("%d pending (oldest %d s), %d dead letters", pend, as.integer(lag), dead))
   })
 
+  safely("audit_chain", function() {
+    tbl <- get_ctx(pool)$config$audit_table
+    cols <- brass_with_connection(function(con) if (DBI::dbExistsTable(con, tbl)) DBI::dbListFields(con, tbl) else character(), pool = pool)
+    if (!"chain_hash" %in% cols) return(add("audit_chain", "skip", "audit log not chained (brass_audit_chain_setup())"))
+    v <- brass_audit_verify(pool = pool)
+    add("audit_chain", if (!v$ok) "fail" else if (v$unsealed > 1000) "warn" else "ok",
+        if (v$ok) sprintf("%.0f sealed rows verified, %.0f waiting for the sealer", v$checked, v$unsealed) else v$problem)
+  })
+
   if (!is.null(.brass$analytics)) safely("extracts", function() {
     f <- brass_analytics_freshness()
     old <- suppressWarnings(max(c(0, f$age_s), na.rm = TRUE)) / 3600
