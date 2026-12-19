@@ -7,7 +7,7 @@ calls `brass_*()` functions and never calls `DBI::dbConnect()` itself, so
 pooling, transactions with retry, in-transaction audit, versioned migrations and
 clinic scoping apply in one place, on SQLite and PostgreSQL.
 
-Status: **version 0.1 (phase 1, the core layer)**. See `NEWS.md` for what it
+Status: **version 0.2 (phase 2, migrations and portability)**. See `NEWS.md` for what it
 contains and `DECISIONS.md` for the approved decisions.
 
 ## Use in a Shiny app
@@ -47,6 +47,9 @@ Errors are classed (`brassdb_busy`, `brassdb_deadlock`, `brassdb_constraint`,
 | `inst/NOTICE` | Third-party licences of the imported packages |
 | `tools/caims_sql_inventory.R` | Lists every database call in CAIMS |
 | `inventory/caims_sql.csv` | The porting worklist for phases 3 and 4 (plus `_summary.txt`) |
+| `tools/caims_copy_check.R` | Copies the CAIMS fixture to PostgreSQL and compares every table |
+| `inventory/caims_postgres_schema.sql` | Translated CAIMS schema for review (plus `_columns.csv`) |
+| `inventory/caims_copy_report.csv` | Row counts and checksums per table, SQLite vs PostgreSQL |
 | `bench/caims_baseline.R` | Times the CAIMS suite and ten operations on the fixture |
 | `bench/baseline_sqlite.csv` | The phase 0 baseline |
 | `renv.lock` | Package versions for development (`renv::restore()`) |

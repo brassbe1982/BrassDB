@@ -89,7 +89,10 @@ driver_args <- function(cfg) {
   args <- list(drv = RPostgres::Postgres(), host = cfg$host, port = cfg$port, dbname = cfg$dbname)
   if (!is.null(cfg$user)) args$user <- cfg$user
   if (!is.null(cfg$password)) args$password <- cfg$password
-  c(args, cfg$extra)
+  extra <- cfg$extra
+  # 64-bit keys come back as plain numbers unless the caller asks otherwise
+  if (is.null(extra$bigint)) extra$bigint <- "numeric"
+  c(args, extra)
 }
 
 # Engine defaults, set once per physical connection when the pool creates it
@@ -104,6 +107,8 @@ apply_engine_defaults <- function(con, cfg) {
     DBI::dbExecute(con, sprintf("SET lock_timeout = %d", cfg$lock_timeout_ms))
     DBI::dbExecute(con, sprintf("SET idle_in_transaction_session_timeout = %d", cfg$idle_in_transaction_timeout_ms))
     DBI::dbExecute(con, paste0("SET application_name = ", DBI::dbQuoteString(con, cfg$application_name)))
+    # NOTICE messages ("relation already exists, skipping") would flood the R console
+    DBI::dbExecute(con, "SET client_min_messages = warning")
   }
   invisible(con)
 }

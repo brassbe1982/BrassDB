@@ -1,0 +1,164 @@
+#' Back up a database online
+#'
+#' SQLite: copies the live database with SQLite's online backup interface
+#' (safe while the app is writing, unlike `file.copy()`), then runs
+#' `PRAGMA integrity_check` on the copy. PostgreSQL: runs `pg_dump` in custom
+#' format, then lists the archive with `pg_restore --list` to prove it reads.
+#'
+#' A manifest (`<file>.manifest`, DCF) is written beside the backup with the
+#' engine, time, size, SHA-256 and the row count of every table. [brass_restore()]
+#' checks it before touching live data.
+#'
+#' @param file Destination file.
+#' @param pool Pool name.
+#' @param pg_dump Path to `pg_dump` (PostgreSQL only).
+#' @return The manifest as a list, invisibly.
+#' @export
+brass_backup <- function(file, pool = "default", pg_dump = Sys.which("pg_dump")) {
+  ctx <- get_ctx(pool)
+  dir.create(dirname(file), showWarnings = FALSE, recursive = TRUE)
+  if (file.exists(file)) brass_abort(sprintf("Backup file already exists: %s", file), class = "brassdb_backup")
+  if (ctx$engine == "sqlite") {
+    brass_with_connection(function(con) {
+      dest <- DBI::dbConnect(RSQLite::SQLite(), file)
+      on.exit(DBI::dbDisconnect(dest))
+      RSQLite::sqliteCopyDatabase(con, dest)
+    }, pool = pool)
+    check_sqlite_file(file)
+  } else {
+    pg_run(ctx, pg_dump, c("--format=custom", "--no-owner", "--no-privileges", paste0("--file=", file)))
+    pg_list_archive(ctx, file)
+  }
+  manifest <- list(engine = ctx$engine, created = format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "UTC"),
+                   bytes = file.size(file), sha256 = file_hash(file))
+  counts <- table_counts(ctx)
+  manifest$tables <- paste(names(counts), counts, sep = "=", collapse = ";")
+  write.dcf(as.data.frame(manifest, stringsAsFactors = FALSE), paste0(file, ".manifest"))
+  invisible(manifest)
+}
+
+#' Restore a database from a BrassDB backup
+#'
+#' Verifies the backup first: its manifest, SHA-256, and an engine check
+#' (`PRAGMA integrity_check` on SQLite, `pg_restore --list` on PostgreSQL).
+#' Live data is replaced only if every check passes. By default a safety
+#' backup of the current database is taken first.
+#'
+#' SQLite: the backup is copied into the live file through the online backup
+#' interface, so pooled connections stay valid and see the restored data.
+#' PostgreSQL: `pg_restore --clean --if-exists --single-transaction`, so a
+#' failure leaves the database as it was.
+#'
+#' @param file A backup written by [brass_backup()].
+#' @param pool Pool name.
+#' @param safety_backup Take a backup of the current data first. Its path is
+#'   returned.
+#' @param pg_restore Path to `pg_restore` (PostgreSQL only).
+#' @return A list: `restored` (`TRUE`), `tables` (row counts after restore),
+#'   `safety_backup` (path or `NA`).
+#' @export
+brass_restore <- function(file, pool = "default", safety_backup = TRUE, pg_restore = Sys.which("pg_restore")) {
+  ctx <- get_ctx(pool)
+  if (!file.exists(file)) brass_abort(sprintf("Backup file not found: %s", file), class = "brassdb_backup")
+  mf <- paste0(file, ".manifest")
+  if (!file.exists(mf)) brass_abort("Backup has no manifest; refusing to restore an unverified file.", class = "brassdb_backup")
+  manifest <- as.list(read.dcf(mf)[1, ])
+  if (manifest$engine != ctx$engine) brass_abort(sprintf("Backup is for %s, pool is %s.", manifest$engine, ctx$engine), class = "brassdb_backup")
+  if (!identical(file_hash(file), manifest$sha256)) brass_abort("Backup checksum does not match its manifest; the file is damaged or was changed.",
+                                                                class = "brassdb_backup")
+  if (ctx$engine == "sqlite") check_sqlite_file(file) else pg_list_archive(ctx, file, pg_restore)
+  if (!is.null(ctx$tx_con)) brass_abort("brass_restore() cannot run inside a transaction.", class = "brassdb_backup")
+
+  safety <- NA_character_
+  if (isTRUE(safety_backup)) {
+    safety <- paste0(sub("(\\.[A-Za-z0-9]+)?$", "", file), "-before-restore-", format(Sys.time(), "%Y%m%d-%H%M%S"),
+                     if (ctx$engine == "sqlite") ".db" else ".dump")
+    brass_backup(safety, pool = pool)
+  }
+  if (ctx$engine == "sqlite") {
+    brass_with_connection(function(con) {
+      srcc <- DBI::dbConnect(RSQLite::SQLite(), file, flags = RSQLite::SQLITE_RO)
+      on.exit(DBI::dbDisconnect(srcc))
+      RSQLite::sqliteCopyDatabase(srcc, con)
+    }, pool = pool)
+  } else {
+    pg_run(ctx, pg_restore, c("--clean", "--if-exists", "--single-transaction", "--no-owner", "--no-privileges",
+                              paste0("--dbname=", ctx$config$dbname), file), dbname_arg = FALSE)
+  }
+  counts <- table_counts(ctx)
+  expected <- manifest_counts(manifest$tables)
+  common <- intersect(names(expected), names(counts))
+  if (!all(counts[common] == expected[common]))
+    brass_abort("Row counts after restore differ from the backup manifest.", class = "brassdb_backup")
+  list(restored = TRUE, tables = counts, safety_backup = safety)
+}
+
+check_sqlite_file <- function(file) {
+  con <- DBI::dbConnect(RSQLite::SQLite(), file, flags = RSQLite::SQLITE_RO)
+  on.exit(DBI::dbDisconnect(con))
+  res <- DBI::dbGetQuery(con, "PRAGMA integrity_check")[[1]]
+  if (!identical(res, "ok")) brass_abort(paste("SQLite integrity check failed:", paste(res, collapse = "; ")), class = "brassdb_backup")
+  invisible(TRUE)
+}
+
+table_counts <- function(ctx) {
+  tabs <- if (ctx$engine == "sqlite") {
+    brass_query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name", pool = ctx)$name
+  } else {
+    brass_query("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name", pool = ctx)$name
+  }
+  vapply(tabs, function(t) as.integer(brass_query(sprintf("SELECT COUNT(*) AS n FROM %s", brass_ident(t, pool = ctx)), pool = ctx)$n), 1L)
+}
+
+manifest_counts <- function(x) {
+  if (is.null(x) || is.na(x) || !nzchar(x)) return(integer())
+  p <- strsplit(strsplit(x, ";", fixed = TRUE)[[1]], "=", fixed = TRUE)
+  stats::setNames(as.integer(vapply(p, `[`, "", 2)), vapply(p, `[`, "", 1))
+}
+
+file_hash <- function(f) {
+  hash <- if (exists("sha256sum", envir = asNamespace("tools"))) get("sha256sum", envir = asNamespace("tools")) else tools::md5sum
+  unname(hash(f))
+}
+
+# Run a PostgreSQL client tool with the pool's connection settings. The
+# password goes through PGPASSWORD for this call only, never on the command line.
+pg_run <- function(ctx, tool, args, dbname_arg = TRUE) {
+  if (!nzchar(tool)) brass_abort("PostgreSQL client tool not found; install the PostgreSQL client or pass its path.",
+                                 class = "brassdb_backup")
+  cfg <- ctx$config
+  conn <- c(paste0("--host=", cfg$host), paste0("--port=", cfg$port))
+  if (!is.null(cfg$user)) conn <- c(conn, paste0("--username=", cfg$user))
+  if (dbname_arg) conn <- c(conn, paste0("--dbname=", cfg$dbname))
+  schema <- pg_schema_option(cfg)
+  if (!is.na(schema) && basename(tool) %in% c("pg_dump", "pg_dump.exe")) conn <- c(conn, paste0("--schema=", schema))
+  # system2(env =) is ignored on Windows, so set the variables for this call and restore them
+  vars <- c(PGPASSWORD = cfg$password %||% NA_character_, PGOPTIONS = cfg$extra$options %||% NA_character_)
+  vars <- vars[!is.na(vars)]
+  if (length(vars)) {
+    old <- Sys.getenv(names(vars), unset = NA)
+    do.call(Sys.setenv, as.list(vars))
+    on.exit(for (n in names(old)) if (is.na(old[[n]])) Sys.unsetenv(n) else do.call(Sys.setenv, stats::setNames(list(old[[n]]), n)), add = TRUE)
+  }
+  out <- suppressWarnings(system2(tool, c("--no-password", conn, args), stdout = TRUE, stderr = TRUE))
+  status <- attr(out, "status")
+  if (!is.null(status) && status != 0)
+    brass_abort(sprintf("%s failed: %s", basename(tool), paste(utils::tail(out, 5), collapse = " | ")), class = "brassdb_backup")
+  invisible(out)
+}
+
+pg_schema_option <- function(cfg) {
+  o <- cfg$extra$options
+  if (is.null(o)) return(NA_character_)
+  m <- regmatches(o, regexpr("search_path=([A-Za-z0-9_]+)", o))
+  if (length(m)) sub("search_path=", "", m) else NA_character_
+}
+
+pg_list_archive <- function(ctx, file, tool = Sys.which("pg_restore")) {
+  if (!nzchar(tool)) brass_abort("pg_restore not found.", class = "brassdb_backup")
+  out <- suppressWarnings(system2(tool, c("--list", file), stdout = TRUE, stderr = TRUE))
+  status <- attr(out, "status")
+  if ((!is.null(status) && status != 0) || !any(grepl("TABLE DATA", out)) && !any(grepl("TABLE", out)))
+    brass_abort(paste("pg_restore cannot read the archive:", paste(utils::head(out, 3), collapse = " | ")), class = "brassdb_backup")
+  invisible(TRUE)
+}

@@ -1,3 +1,30 @@
+# BrassDB 0.2.0
+
+Phase 2: migrations and portability.
+
+* `brass_migrate()`, `brass_migration_status()`: ordered SQL migration files
+  (`NNNN_name.sql`, or `.sqlite.sql` / `.postgres.sql` variants), each applied
+  in its own transaction with its registry row, under a lock, with a SHA-256
+  checksum that refuses edits to applied files. The registry is the CAIMS
+  `schema_migrations` table plus a `checksum` column, so CAIMS history is kept.
+* Dialect helpers: `brass_sql_now()`, `brass_sql_today()`, `brass_sql_date()`,
+  `brass_sql_date_add()`, `brass_sql_period()`, `brass_sql_bool()`,
+  `brass_sql_identity()`, and `brass_upsert()` (`ON CONFLICT`, replacing
+  `INSERT OR REPLACE` / `INSERT OR IGNORE`).
+* `brass_translate_schema()`, `brass_write_schema()`: PostgreSQL DDL from a
+  SQLite database, checked against its data (0/1 flags to BOOLEAN, money to
+  NUMERIC(18,2), dates to DATE/TIMESTAMPTZ, R Date and POSIXct numbers
+  recognised), with review notes for everything that needs a person.
+* `brass_copy_database()`, `brass_table_checksum()`: SQLite to PostgreSQL,
+  table by table, identity sequences reset, foreign keys validated one by one,
+  and row counts plus value checksums compared on every table.
+* `brass_backup()`, `brass_restore()`: SQLite online backup and `pg_dump`,
+  with a manifest (SHA-256, row counts). Restore verifies the file first and
+  keeps a safety backup of the current data.
+* PostgreSQL connections now return 64-bit integers as numbers and hide NOTICE
+  messages.
+* `tools/caims_copy_check.R`: the phase 2 exit check on the CAIMS fixture.
+
 # BrassDB 0.1.0
 
 Phase 1: the core layer, on SQLite and PostgreSQL behind one API.
