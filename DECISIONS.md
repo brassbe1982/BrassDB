@@ -171,6 +171,31 @@ Source: "BrassDB development plan" (Claude Doc), approved by BRASS on
   phase 5 clinic server design. Secrets are generated on the server at
   install time and never enter a pack.
 
+## D14. Analytics extracts go through R, into Parquet
+
+- Decided: 2026-12-19, phase 8.
+- DuckDB's postgres_scanner extension would read PostgreSQL directly, but
+  it is downloaded at run time, and a clinic server is offline. Extracts are
+  pulled through R in chunks and written as Parquet with the duckdb package
+  alone, which installs from the pack's local repository. Reports read
+  extracts that may be minutes old; `brass_analytics_freshness()` says how
+  old, and anything that must be exact to the second stays on PostgreSQL.
+
+## D15. The outbox delivers at least once
+
+- Decided: 2026-12-19, phase 8.
+- Exactly once would need the receiving system to take part in the
+  transaction. An event is marked done after its handler returns, so a
+  crash between the two runs the handler again. Handlers must tolerate a
+  repeat, using the event id or key.
+
+## D16. Live refresh runs on a private later loop
+
+- Decided: 2026-12-19, phase 8.
+- The listener checks for notifications on a child of the global `later`
+  loop, as pools did in phase 3, so `shiny::testServer()` and scripts that
+  wait on the global loop do not hang.
+
 ## Fork gates
 
 None opened (D7). See the plan's "Differentiation roadmap for each dependency".

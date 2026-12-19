@@ -8,7 +8,12 @@ if (!"default" %in% brass_pools()) {
   brass_workload_pools(brass_config(sqlite_compat = TRUE, application_name = "loadtest"),
                        budgets = c(interactive = per, report = 2L))
   onStop(function() brass_close(NULL))
+  # BRASS_REPORT=postgres|duckdb|none: where the dashboard query runs (mixed-load test)
+  if (nzchar(Sys.getenv("BRASS_EXTRACTS"))) brass_analytics_setup(Sys.getenv("BRASS_EXTRACTS"), tables = "bench_payments", threads = 1)
 }
+report_mode <- Sys.getenv("BRASS_REPORT", "basic")
+dashboard_sql <- "SELECT clinic_id, date_trunc('month', paid_at) AS month, SUM(amount) AS revenue, COUNT(DISTINCT account_id) AS accounts FROM bench_payments GROUP BY 1, 2"
+
 ui <- fluidPage(textInput("q", "Search"), numericInput("pay", "Pay", 0), numericInput("report", "Report", 0),
                 textOutput("search"), textOutput("paid"), textOutput("rep"))
 server <- function(input, output, session) {
@@ -32,8 +37,12 @@ server <- function(input, output, session) {
   })
   output$rep <- renderText({
     req(input$report > 0)
-    r <- brass_with_workload("report", function() brass_query(
-      "SELECT substr(paid_at, 1, 10) AS day, COUNT(*) AS n, SUM(amount) AS total FROM payments GROUP BY 1 ORDER BY 1 DESC LIMIT 30"))
+    r <- switch(report_mode,
+      postgres = brass_with_workload("report", function() brass_query(dashboard_sql)),
+      duckdb = brass_analytics(dashboard_sql, all_clinics = TRUE, fallback = FALSE),
+      none = data.frame(),
+      brass_with_workload("report", function() brass_query(
+        "SELECT substr(paid_at, 1, 10) AS day, COUNT(*) AS n, SUM(amount) AS total FROM payments GROUP BY 1 ORDER BY 1 DESC LIMIT 30")))
     paste("report", nrow(r), input$report)
   })
 }

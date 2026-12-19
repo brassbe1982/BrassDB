@@ -6,6 +6,8 @@ lib <- if (length(args) >= 2) args[2] else .libPaths()[1]
 dir.create(lib, recursive = TRUE, showWarnings = FALSE)
 .libPaths(c(lib, .libPaths()))
 contrib <- file.path(dir, "src", "contrib")
+# Compile C/C++ sources (duckdb, RPostgres) on every core.
+if (!nzchar(Sys.getenv("MAKEFLAGS"))) Sys.setenv(MAKEFLAGS = paste0("-j", max(1L, parallel::detectCores())))
 tools::write_PACKAGES(contrib, type = "source")
 avail <- utils::available.packages(repos = paste0("file://", dir), type = "source")
 inst <- utils::installed.packages(lib.loc = lib)

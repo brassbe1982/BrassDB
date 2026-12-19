@@ -183,7 +183,9 @@ pack_detect_packages <- function(dir) {
   a <- sub(".*\\(\\s*['\"]?", "", unlist(a))
   b <- regmatches(txt, gregexpr("\\b([A-Za-z][A-Za-z0-9.]*)::", txt, perl = TRUE))
   b <- sub("::$", "", unlist(b))
-  sort(unique(setdiff(c(a, b), c(pack_base_packages(), ""))))
+  # BrassDB features whose engine is a suggested package
+  extra <- if (any(grepl("brass_analytics", txt, fixed = TRUE))) "duckdb" else character()
+  sort(unique(setdiff(c(a, b, extra), c(pack_base_packages(), ""))))
 }
 
 pack_base_packages <- function() {

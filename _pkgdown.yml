@@ -10,7 +10,10 @@ articles:
   - postgres-migration
   - clinics-documents-jobs
   - scale-and-pack
+  - live-and-analytics
 reference:
+- title: Live data and analytics
+  contents: [brass_emit, brass_outbox_setup, brass_watch_table, brass_analytics_setup]
 - title: Scale and deployment
   contents: [brass_lock, brass_next_number, brass_scan_serial_patterns, brass_workload_pools, brass_pool_budget, brass_heartbeat, brass_doctor, brass_pack]
 - title: Pools and configuration

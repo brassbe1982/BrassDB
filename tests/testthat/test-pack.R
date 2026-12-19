@@ -85,3 +85,11 @@ test_that("local tarballs are renamed to Package_Version in the pack", {
   expect_true("jsonlite" %in% readLines(file.path(pack, "r-packages", "cran.txt")))
   expect_false("mypkg" %in% readLines(file.path(pack, "r-packages", "cran.txt")))
 })
+
+test_that("apps that use brass_analytics() get duckdb in their pack", {
+  d <- withr::local_tempdir()
+  writeLines(c("library(shiny)", "r <- brass_analytics('SELECT 1')"), file.path(d, "app.R"))
+  expect_true("duckdb" %in% BrassDB:::pack_detect_packages(d))
+  writeLines("library(shiny)", file.path(d, "app.R"))
+  expect_false("duckdb" %in% BrassDB:::pack_detect_packages(d))
+})

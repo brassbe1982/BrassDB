@@ -1,0 +1,17 @@
+"mode","op","n","error_pct","p50_ms","p95_ms","p99_ms"
+"no dashboards","ALL",10007,0,18.7,52.6,70.5
+"no dashboards","search",6024,0,17.6,52.2,71.3
+"no dashboards","pay",3488,0,21.3,53.5,69.6
+"no dashboards","report",495,0,9,50.5,65.4
+"dashboards on PostgreSQL","ALL",5957,0.017,2630.9,9824.6,14375.5
+"dashboards on PostgreSQL","search",3535,0.028,2543.4,9522.7,14319.6
+"dashboards on PostgreSQL","pay",2090,0,2469.9,9758.5,14362.7
+"dashboards on PostgreSQL","report",332,0,4402.9,12251,21742.6
+"dashboards on DuckDB, no cache","ALL",9804,0,45.7,511.3,766.6
+"dashboards on DuckDB, no cache","search",5870,0,43.5,477.5,714.7
+"dashboards on DuckDB, no cache","pay",3432,0,44.1,459.3,731.2
+"dashboards on DuckDB, no cache","report",502,0,365.5,764.2,966.4
+"dashboards on DuckDB with cache","ALL",10052,0,17.2,51.1,68.1
+"dashboards on DuckDB with cache","search",6004,0,16.2,51,67.3
+"dashboards on DuckDB with cache","pay",3510,0,19.3,51.9,69.2
+"dashboards on DuckDB with cache","report",538,0,8.5,50.1,58.2

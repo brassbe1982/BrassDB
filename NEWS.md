@@ -1,3 +1,28 @@
+# BrassDB 0.8.0
+
+Phase 8, part 2: live data and analytics.
+
+* Transactional outbox. `brass_emit(topic, payload, key)` records an event in
+  the current transaction, so it exists only if the transaction commits.
+  `brass_outbox_worker()` / `brass_outbox_dispatch()` deliver events to R
+  handlers at least once, with backoff, dead letters after `max_attempts`,
+  several workers side by side (`FOR UPDATE SKIP LOCKED`) and, on
+  PostgreSQL, wake-up by `LISTEN/NOTIFY` instead of polling.
+  `brass_outbox_status()`, `brass_outbox_retry()`, `brass_outbox_prune()`.
+* Live screens. `brass_watch_table()` installs a change trigger (PostgreSQL
+  `NOTIFY`, SQLite change table). `brass_live_query()` is a Shiny reactive
+  that re-runs when the table changes in any R process, debounced;
+  `brass_live()`, `brass_notify()` and `brass_on_change()` are the lower
+  level pieces. One listening connection per R process serves every session.
+* Analytics. `brass_analytics_setup()` and `brass_analytics_refresh()` copy
+  chosen tables into Parquet extracts (full, then incremental by key and
+  `updated_at`), replaced atomically. `brass_analytics()` runs DuckDB SQL on
+  them with clinic scoping kept, and falls back to the report workload pool
+  when extracts are missing. `brass_analytics_freshness()`,
+  `brass_analytics_handler()` (refresh from an outbox event or job).
+  DuckDB is a suggested package; nothing changes for apps that do not use it.
+* New vignette "Live data and analytics".
+
 # BrassDB 0.7.0
 
 Phase 8, part 1: one pack and scale.

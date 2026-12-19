@@ -120,6 +120,24 @@ brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL,
         sprintf("%d queued, %d running (%d over 1 h), %d failed", n("queued"), n("running"), stuck, n("failed")))
   })
 
+  safely("outbox", function() {
+    has <- brass_with_connection(function(con) DBI::dbExistsTable(con, "brass_outbox"), pool = pool)
+    if (!has) return(add("outbox", "skip", "no brass_outbox table"))
+    s <- brass_outbox_status(pool = pool)
+    pend <- sum(s$n[s$status == "pending"]); dead <- sum(s$n[s$status == "dead"])
+    lag <- suppressWarnings(max(c(0, s$oldest_pending_s), na.rm = TRUE))
+    add("outbox", if (dead > 0 || lag > 600) "warn" else "ok",
+        sprintf("%d pending (oldest %d s), %d dead letters", pend, as.integer(lag), dead))
+  })
+
+  if (!is.null(.brass$analytics)) safely("extracts", function() {
+    f <- brass_analytics_freshness()
+    old <- suppressWarnings(max(c(0, f$age_s), na.rm = TRUE)) / 3600
+    miss <- sum(is.na(f$refreshed_at))
+    add("extracts", if (miss > 0 || old > 26) "warn" else "ok",
+        sprintf("%d analytics tables, oldest refreshed %.1f h ago%s", nrow(f), old, if (miss) sprintf(", %d never refreshed", miss) else ""))
+  })
+
   if (!is.null(app)) safely("processes", function() {
     s <- brass_runtime_status(app = app, pool = pool)
     alive <- if (nrow(s)) sum(s$alive & s$role == "app") else 0
