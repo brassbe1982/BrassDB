@@ -126,6 +126,31 @@ brass_check_sqlite_file <- function(file, tables = NULL) {
   isTRUE(tryCatch(check_sqlite_file(file, tables), error = function(e) FALSE))
 }
 
+#' Check a backup file before restoring it
+#'
+#' For a SQLite pool, the file is a SQLite database: it is opened read-only,
+#' checked with `PRAGMA integrity_check`, and must hold `tables`. For a
+#' PostgreSQL pool, the file is a `pg_dump` archive: `pg_restore --list` must
+#' read it and list the data of `tables`.
+#'
+#' @param file Backup file, as written by [brass_backup()].
+#' @param pool Pool the backup would be restored into.
+#' @param tables Tables that must be in the backup.
+#' @return `TRUE` if the file passes, `FALSE` otherwise.
+#' @export
+brass_check_backup <- function(file, pool = "default", tables = NULL) {
+  ctx <- get_ctx(pool)
+  if (!file.exists(file)) return(FALSE)
+  if (ctx$engine == "sqlite") return(brass_check_sqlite_file(file, tables))
+  tool <- Sys.which("pg_restore")
+  if (!nzchar(tool)) return(FALSE)
+  out <- suppressWarnings(system2(tool, c("--list", shQuote(file)), stdout = TRUE, stderr = TRUE))
+  status <- attr(out, "status")
+  if (!is.null(status) && status != 0) return(FALSE)
+  data <- out[grepl("TABLE DATA", out, fixed = TRUE)]
+  all(vapply(tables, function(t) any(grepl(paste0(" ", t, " "), data, fixed = TRUE)), logical(1)))
+}
+
 table_counts <- function(ctx) {
   tabs <- if (ctx$engine == "sqlite") {
     brass_query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name", pool = ctx)$name

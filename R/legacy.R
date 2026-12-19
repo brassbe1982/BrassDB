@@ -133,7 +133,7 @@ brass_close_path <- function(path) {
 
 path_pool_name <- function(path) {
   p <- normalizePath(path, winslash = "/", mustWork = FALSE)
-  paste0("sqlite:", p)
+  paste0(if (is.null(getOption("brassdb.sqlite_to_postgres"))) "sqlite:" else "pgfile:", p)
 }
 
 legacy_ctx <- function(x) {
@@ -141,6 +141,8 @@ legacy_ctx <- function(x) {
   if (!is.null(.brass$pools[[x]])) return(.brass$pools[[x]])
   if (!is.character(x) || length(x) != 1 || !nzchar(x))
     brass_abort("brass_connect() needs a pool name or a SQLite file path.", class = "brassdb_config")
+  redirect <- getOption("brassdb.sqlite_to_postgres")
+  if (!is.null(redirect)) return(redirected_ctx(x, redirect))
   name <- path_pool_name(x)
   if (is.null(.brass$pools[[name]])) {
     # Legacy SQLite code was written with SQLite's own default of foreign keys
@@ -156,7 +158,7 @@ legacy_ctx <- function(x) {
 # Tests and tools open many short-lived files; keep at most 20 path pools,
 # closing the oldest idle ones.
 limit_path_pools <- function(max_pools = 20L) {
-  names_p <- grep("^sqlite:", names(.brass$pools), value = TRUE)
+  names_p <- grep("^(sqlite|pgfile):", names(.brass$pools), value = TRUE)
   if (length(names_p) < max_pools) return(invisible())
   busy <- unique(unlist(.brass$legacy))
   idle <- setdiff(names_p, busy)
@@ -285,6 +287,16 @@ brass_rollback <- function(con) {
   invisible(TRUE)
 }
 
+# Code written for SQLite relies on BEGIN IMMEDIATE letting one writer in at a
+# time (for example to number invoices with MAX() + 1). On a sqlite_compat
+# PostgreSQL pool the same transactions take one advisory lock per database,
+# so they keep that guarantee; readers are not blocked.
+compat_immediate_lock <- function(ctx, con, sqlite_mode) {
+  if (sqlite_mode == "immediate" && inherits(con, "BrassCompatConnection"))
+    tx_exec(ctx, con, "SELECT pg_advisory_xact_lock(4242004)")
+  invisible(NULL)
+}
+
 begin_sql <- function(con, sqlite_mode) {
   if (inherits(con, "SQLiteConnection")) {
     if (sqlite_mode == "immediate") "BEGIN IMMEDIATE" else "BEGIN DEFERRED"
@@ -293,6 +305,7 @@ begin_sql <- function(con, sqlite_mode) {
 
 start_legacy_tx <- function(ctx, con, kind, sqlite_mode) {
   tx_exec(ctx, con, begin_sql(con, sqlite_mode))
+  compat_immediate_lock(ctx, con, sqlite_mode)
   ctx$tx_con <- con
   ctx$tx_depth <- 1L
   ctx$tx_refs <- 0L
@@ -326,3 +339,53 @@ ctx_of_connection <- function(con) {
   name <- if (is.null(key)) NULL else .brass$legacy[[key]]
   if (is.null(name)) NULL else .brass$pools[[name]]
 }
+
+# Test harnesses for a port to PostgreSQL: with
+# options(brassdb.sqlite_to_postgres = list(config = <postgres brass_config>,
+# template = "db_name")), every SQLite path given to brass_connect() gets its
+# own PostgreSQL database, created from the template on first use. Code that
+# copies a fixture file to a temporary path and opens it then gets a fresh
+# PostgreSQL copy of the fixture instead.
+redirected_ctx <- function(path, redirect) {
+  name <- path_pool_name(path)
+  if (!is.null(.brass$pools[[name]])) return(.brass$pools[[name]])
+  cfg <- redirect$config
+  db <- paste0("brass_t_", substr(digest_text(name), 1, 20))
+  admin <- DBI::dbConnect(RPostgres::Postgres(), host = cfg$host, port = cfg$port, dbname = redirect$admin_db %||% "postgres",
+                          user = cfg$user, password = cfg$password)
+  on.exit(DBI::dbDisconnect(admin), add = TRUE)
+  exists <- nrow(DBI::dbGetQuery(admin, "SELECT 1 FROM pg_database WHERE datname = $1", params = list(db))) > 0
+  if (!exists) DBI::dbExecute(admin, sprintf("CREATE DATABASE %s TEMPLATE %s", db, DBI::dbQuoteIdentifier(admin, redirect$template)))
+  cfg$dbname <- db
+  limit_path_pools()
+  brass_pool(cfg, name = name)
+  .brass$pools[[name]]
+}
+
+digest_text <- function(x) {
+  f <- tempfile(); on.exit(unlink(f))
+  writeLines(x, f)
+  unname(tools::md5sum(f))
+}
+
+#' Drop the PostgreSQL databases made for redirected SQLite paths
+#'
+#' @param config A PostgreSQL [brass_config()] with rights to drop databases.
+#' @return The names of the databases dropped, invisibly.
+#' @export
+brass_drop_redirected <- function(config) {
+  for (n in grep("^pgfile:", names(.brass$pools), value = TRUE)) brass_close(n)
+  admin <- DBI::dbConnect(RPostgres::Postgres(), host = config$host, port = config$port, dbname = "postgres",
+                          user = config$user, password = config$password)
+  on.exit(DBI::dbDisconnect(admin), add = TRUE)
+  dbs <- DBI::dbGetQuery(admin, "SELECT datname FROM pg_database WHERE datname LIKE 'brass_t_%'")$datname
+  for (d in dbs) DBI::dbExecute(admin, sprintf("DROP DATABASE IF EXISTS %s WITH (FORCE)", d))
+  invisible(dbs)
+}
+
+#' Engine behind a pool name or SQLite path
+#'
+#' @param x A pool name, or a path as given to [brass_connect()].
+#' @return `"sqlite"` or `"postgres"`.
+#' @export
+brass_engine <- function(x = "default") legacy_ctx(x)$engine

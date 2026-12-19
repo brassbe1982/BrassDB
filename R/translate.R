@@ -262,6 +262,7 @@ map_type <- function(name, type, dflt, vals, kinds, is_pk, flags_to_boolean, mon
   }
   if (t == "TIME") return(res("TEXT", "SQLite TIME text kept as TEXT"))
   if (t == "BOOLEAN") {
+    if (!flags_to_boolean) return(res("INTEGER", "declared BOOLEAN, kept as SQLite's 0/1"))
     if (all(nonnull %in% c("0", "1"))) return(res("BOOLEAN", "declared BOOLEAN"))
     return(res("TEXT", "declared BOOLEAN with other values", "BOOLEAN column holds values other than 0/1; kept TEXT"))
   }

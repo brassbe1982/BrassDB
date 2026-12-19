@@ -1,6 +1,6 @@
 Package: BrassDB
 Title: Governed Database Access Layer for Enterprise 'shiny' Applications
-Version: 0.3.0
+Version: 0.4.0
 Authors@R: c(
     person("Ibrahim", "Niankara", role = c("aut", "cre"),
            email = "Ibrahim.niankara@aau.ac.ae"),

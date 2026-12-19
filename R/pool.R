@@ -96,7 +96,8 @@ driver_args <- function(cfg) {
   if (cfg$engine == "sqlite") {
     return(list(drv = RSQLite::SQLite(), dbname = cfg$path))
   }
-  args <- list(drv = RPostgres::Postgres(), host = cfg$host, port = cfg$port, dbname = cfg$dbname)
+  drv <- if (isTRUE(cfg$sqlite_compat)) compat_driver() else RPostgres::Postgres()
+  args <- list(drv = drv, host = cfg$host, port = cfg$port, dbname = cfg$dbname)
   if (!is.null(cfg$user)) args$user <- cfg$user
   if (!is.null(cfg$password)) args$password <- cfg$password
   extra <- cfg$extra
@@ -119,6 +120,13 @@ apply_engine_defaults <- function(con, cfg) {
     DBI::dbExecute(con, paste0("SET application_name = ", DBI::dbQuoteString(con, cfg$application_name)))
     # NOTICE messages ("relation already exists, skipping") would flood the R console
     DBI::dbExecute(con, "SET client_min_messages = warning")
+    path <- DBI::dbQuoteIdentifier(con, cfg$schema)
+    if (isTRUE(cfg$sqlite_compat)) {
+      DBI::dbExecute(con, paste0("SET search_path = ", path, ", brass_compat"))
+      DBI::dbExecute(con, paste0("SET brass.local_tz = ", DBI::dbQuoteString(con, cfg$local_tz)))
+    } else if (cfg$schema != "public") {
+      DBI::dbExecute(con, paste0("SET search_path = ", path))
+    }
   }
   invisible(con)
 }

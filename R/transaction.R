@@ -73,6 +73,7 @@ run_outer <- function(ctx, code, isolation, sqlite_mode) {
   }
   tx_exec(ctx, con, begin)
   open <- TRUE
+  compat_immediate_lock(ctx, con, sqlite_mode)
   ctx$tx_con <- con
   ctx$tx_depth <- 1L
   ctx$tx_refs <- 0L

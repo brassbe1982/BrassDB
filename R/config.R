@@ -29,6 +29,16 @@
 #'   deadlock or serialization error.
 #' @param retry_base_ms Base delay of the exponential backoff between retries.
 #' @param audit_table Table that [brass_audit()] writes to.
+#' @param sqlite_compat PostgreSQL: serve SQL written for SQLite. Connections
+#'   rewrite it on the fly (placeholders, `INSERT OR IGNORE`, `PRAGMA
+#'   table_info`, case-insensitive `LIKE`, quoted aliases, SQLite DDL types)
+#'   and find SQLite's date and string functions in the `brass_compat` schema,
+#'   installed by [brass_install_sqlite_compat()]. For porting apps written for
+#'   SQLite; see [brass_sqlite_sql()].
+#' @param schema PostgreSQL: schema that holds the app's tables (first on the
+#'   `search_path`), `"public"` by default.
+#' @param local_tz Time zone of SQLite's `'localtime'` modifier under
+#'   `sqlite_compat`, `"UTC"` by default.
 #' @param file Optional DCF settings file.
 #' @param ... Further PostgreSQL connection arguments passed to [RPostgres::Postgres()]
 #'   connections, such as `sslmode`.
@@ -44,6 +54,7 @@ brass_config <- function(engine = NULL, path = NULL,
                          statement_timeout_ms = NULL, lock_timeout_ms = NULL,
                          idle_in_transaction_timeout_ms = NULL, application_name = NULL,
                          max_retries = NULL, retry_base_ms = NULL, audit_table = NULL,
+                         sqlite_compat = NULL, schema = NULL, local_tz = NULL,
                          file = NULL, ...) {
   given <- list(engine = engine, path = path, host = host, port = port, dbname = dbname,
                 user = user, password = password, pool_min = pool_min, pool_max = pool_max,
@@ -53,7 +64,8 @@ brass_config <- function(engine = NULL, path = NULL,
                 statement_timeout_ms = statement_timeout_ms, lock_timeout_ms = lock_timeout_ms,
                 idle_in_transaction_timeout_ms = idle_in_transaction_timeout_ms,
                 application_name = application_name, max_retries = max_retries,
-                retry_base_ms = retry_base_ms, audit_table = audit_table)
+                retry_base_ms = retry_base_ms, audit_table = audit_table,
+                sqlite_compat = sqlite_compat, schema = schema, local_tz = local_tz)
   given <- given[!vapply(given, is.null, logical(1))]
 
   file <- file %||% env_or_null("BRASSDB_CONFIG")
@@ -72,7 +84,8 @@ brass_config <- function(engine = NULL, path = NULL,
     idle_timeout = 60, busy_timeout_ms = 5000L, journal_mode = "WAL", foreign_keys = TRUE,
     synchronous = "NORMAL", statement_timeout_ms = 30000L, lock_timeout_ms = 10000L,
     idle_in_transaction_timeout_ms = 60000L, application_name = "BrassDB",
-    max_retries = 3L, retry_base_ms = 25, audit_table = "brass_audit_log"
+    max_retries = 3L, retry_base_ms = 25, audit_table = "brass_audit_log",
+    sqlite_compat = FALSE, schema = "public", local_tz = "UTC"
   )
   cfg <- utils::modifyList(defaults, from_env)
   cfg <- utils::modifyList(cfg, from_file)
@@ -85,6 +98,7 @@ brass_config <- function(engine = NULL, path = NULL,
   for (f in int_fields) cfg[[f]] <- as.integer(cfg[[f]])
   for (f in c("checkout_timeout", "idle_timeout", "retry_base_ms")) cfg[[f]] <- as.numeric(cfg[[f]])
   cfg$foreign_keys <- as.logical(cfg$foreign_keys)
+  cfg$sqlite_compat <- isTRUE(as.logical(cfg$sqlite_compat))
   validate_config(cfg)
   structure(cfg, class = "brass_config")
 }
@@ -101,6 +115,7 @@ validate_config <- function(cfg) {
   if (is.na(cfg$checkout_timeout) || cfg$checkout_timeout < 0) bad("`checkout_timeout` must be >= 0.")
   if (is.na(cfg$max_retries) || cfg$max_retries < 0) bad("`max_retries` must be >= 0.")
   if (!grepl("^[A-Za-z_][A-Za-z0-9_.]*$", cfg$audit_table)) bad("`audit_table` must be a plain table name.")
+  if (!grepl("^[A-Za-z_][A-Za-z0-9_]*$", cfg$schema)) bad("`schema` must be a plain schema name.")
   invisible(TRUE)
 }
 

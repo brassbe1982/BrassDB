@@ -27,6 +27,9 @@ brass_config(
   max_retries = NULL,
   retry_base_ms = NULL,
   audit_table = NULL,
+  sqlite_compat = NULL,
+  schema = NULL,
+  local_tz = NULL,
   file = NULL,
   ...
 )
@@ -63,6 +66,18 @@ deadlock or serialization error.}
 \item{retry_base_ms}{Base delay of the exponential backoff between retries.}
 
 \item{audit_table}{Table that \code{\link[=brass_audit]{brass_audit()}} writes to.}
+
+\item{sqlite_compat}{PostgreSQL: serve SQL written for SQLite. Connections
+rewrite it on the fly (placeholders, \verb{INSERT OR IGNORE}, \verb{PRAGMA table_info}, case-insensitive \code{LIKE}, quoted aliases, SQLite DDL types)
+and find SQLite's date and string functions in the \code{brass_compat} schema,
+installed by \code{\link[=brass_install_sqlite_compat]{brass_install_sqlite_compat()}}. For porting apps written for
+SQLite; see \code{\link[=brass_sqlite_sql]{brass_sqlite_sql()}}.}
+
+\item{schema}{PostgreSQL: schema that holds the app's tables (first on the
+\code{search_path}), \code{"public"} by default.}
+
+\item{local_tz}{Time zone of SQLite's \code{'localtime'} modifier under
+\code{sqlite_compat}, \code{"UTC"} by default.}
 
 \item{file}{Optional DCF settings file.}
 

@@ -1,3 +1,25 @@
+# BrassDB 0.4.0
+
+Phase 4: CAIMS on PostgreSQL.
+
+* `brass_config(sqlite_compat = TRUE)`: PostgreSQL connections that accept SQL
+  written for SQLite. `brass_sqlite_sql()` shows the rewrite of one statement;
+  `brass_install_sqlite_compat()` creates SQLite's date, string and aggregate
+  functions in schema `brass_compat`. Transactions on these pools take one
+  advisory lock, as `BEGIN IMMEDIATE` lets one writer in at a time.
+* `brass_config()` gains `schema` (the schema tables live in) and `local_tz`
+  (what SQLite's `'localtime'` means on the server).
+* `options(brassdb.sqlite_to_postgres = ...)` redirects every `brass_connect()`
+  path to its own PostgreSQL database copied from a template, to run a SQLite
+  test suite on PostgreSQL; `brass_drop_redirected()`; `brass_engine()`.
+* `options(brassdb.compat_error_log = file)` logs refused statements.
+* `brass_check_backup()` checks a backup before a restore on either engine
+  (SQLite file or `pg_dump` archive).
+* `brass_translate_schema()` maps a declared `BOOLEAN` to `INTEGER` when
+  `flags_to_boolean = FALSE`.
+* `DEFAULT CURRENT_TIMESTAMP` at the end of a column list no longer loses the
+  closing parenthesis in the DDL rewrite.
+
 # BrassDB 0.3.0
 
 Phase 3: CAIMS on BrassDB, still on SQLite.

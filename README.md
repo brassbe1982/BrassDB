@@ -55,6 +55,33 @@ connection, so it takes part in the transaction instead of waiting on its lock.
 `options(brassdb.track_connections = TRUE)` and `brass_open_connections()` find
 connections that are never released. CAIMS moved this way in phase 3.
 
+### The same app on PostgreSQL (`sqlite_compat`)
+
+A PostgreSQL pool configured with `sqlite_compat = TRUE` accepts the SQL the
+app already writes for SQLite, so it can move to PostgreSQL before every
+statement is rewritten:
+
+```r
+brass_pool(brass_config("postgres", dbname = "caims", sqlite_compat = TRUE,
+                        local_tz = "Africa/Ouagadougou"))
+brass_install_sqlite_compat()   # once per database: SQLite's functions in schema brass_compat
+```
+
+Each statement goes through `brass_sqlite_sql()` (`?` placeholders, `INSERT OR
+IGNORE/REPLACE`, `PRAGMA`, `LIKE`, aliases, SQLite types in DDL,
+`CURRENT_TIMESTAMP`), and `date()`, `datetime()`, `strftime()`, `julianday()`,
+`substr()`, `printf()`, `group_concat()`, `ifnull()`, `last_insert_rowid()` and
+friends answer as SQLite does. Transactions take one advisory lock, so writers
+still go one at a time as with `BEGIN IMMEDIATE`. What it cannot hide (bare
+columns in `GROUP BY`, aliases in `HAVING`, SQLite triggers) is ported by hand.
+CAIMS moved this way in phase 4.
+
+`options(brassdb.sqlite_to_postgres = list(config = cfg, template = "db"))`
+sends every `brass_connect(path)` to its own PostgreSQL database copied from
+`template`: an app's whole SQLite test suite then runs on PostgreSQL unchanged
+(`brass_drop_redirected()` cleans up). `options(brassdb.compat_error_log =
+file)` records each statement PostgreSQL refuses, with its rewritten SQL.
+
 ## Repository layout
 
 | Path | What it holds |
@@ -70,6 +97,8 @@ connections that are never released. CAIMS moved this way in phase 3.
 | `inventory/caims_copy_report.csv` | Row counts and checksums per table, SQLite vs PostgreSQL |
 | `bench/caims_baseline.R` | Times the CAIMS suite and ten operations on the fixture |
 | `bench/baseline_sqlite.csv` | The phase 0 baseline |
+| `inst/sql/postgres_sqlite_compat.sql` | SQLite functions for PostgreSQL (`brass_install_sqlite_compat()`) |
+| `tools/caims_pg_template.R` | Builds the CAIMS fixture as a PostgreSQL template for the suite |
 | `renv.lock` | Package versions for development (`renv::restore()`) |
 
 ## Development
