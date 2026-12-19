@@ -10,7 +10,8 @@ brass_migrate(
   target = NULL,
   dry_run = FALSE,
   applied_by = "BrassDB",
-  app_version = NA_character_
+  app_version = NA_character_,
+  envir = parent.frame()
 )
 }
 \arguments{
@@ -23,6 +24,8 @@ brass_migrate(
 \item{dry_run}{If \code{TRUE}, report what would run without changing anything.}
 
 \item{applied_by, app_version}{Recorded in the registry.}
+
+\item{envir}{Parent environment for R migrations.}
 }
 \value{
 A data frame of the migrations applied (or, with \code{dry_run}, pending).
@@ -38,6 +41,15 @@ File names: \code{NNNN_name.sql} runs on every engine. Where the SQL differs,
 write \code{NNNN_name.sqlite.sql} and \code{NNNN_name.postgres.sql}; the file for the
 pool's engine wins over the shared one. \code{NNNN} orders the migrations, and
 \code{NNNN_name} is the key stored in the registry.
+
+A migration can also be R code, \code{NNNN_name.R} (or \code{.sqlite.R},
+\code{.postgres.R}), for changes SQL cannot express on its own: a column added
+only when missing, a data fix computed in R, or a legacy initialisation
+routine taken over as the baseline. The file is evaluated in a new
+environment whose parent is \code{envir}, with \code{con} (the transaction's
+connection) and \code{pool} (the pool name) defined. Code in it that calls
+\code{\link[=brass_connect]{brass_connect()}} on the same pool gets the same connection, so it runs in
+the migration's transaction.
 
 Each migration runs in its own transaction together with its registry row,
 so a failure leaves neither half-applied. A lock stops two processes from

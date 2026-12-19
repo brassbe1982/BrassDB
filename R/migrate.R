@@ -10,6 +10,15 @@
 #' pool's engine wins over the shared one. `NNNN` orders the migrations, and
 #' `NNNN_name` is the key stored in the registry.
 #'
+#' A migration can also be R code, `NNNN_name.R` (or `.sqlite.R`,
+#' `.postgres.R`), for changes SQL cannot express on its own: a column added
+#' only when missing, a data fix computed in R, or a legacy initialisation
+#' routine taken over as the baseline. The file is evaluated in a new
+#' environment whose parent is `envir`, with `con` (the transaction's
+#' connection) and `pool` (the pool name) defined. Code in it that calls
+#' [brass_connect()] on the same pool gets the same connection, so it runs in
+#' the migration's transaction.
+#'
 #' Each migration runs in its own transaction together with its registry row,
 #' so a failure leaves neither half-applied. A lock stops two processes from
 #' migrating at once: `pg_advisory_xact_lock()` on PostgreSQL, the write lock
@@ -22,10 +31,11 @@
 #' @param target Stop after this key, or `NULL` to apply all.
 #' @param dry_run If `TRUE`, report what would run without changing anything.
 #' @param applied_by,app_version Recorded in the registry.
+#' @param envir Parent environment for R migrations.
 #' @return A data frame of the migrations applied (or, with `dry_run`, pending).
 #' @export
 brass_migrate <- function(dir, pool = "default", target = NULL, dry_run = FALSE,
-                          applied_by = "BrassDB", app_version = NA_character_) {
+                          applied_by = "BrassDB", app_version = NA_character_, envir = parent.frame()) {
   ctx <- get_ctx(pool)
   ensure_registry(ctx)
   plan <- migration_plan(dir, ctx)
@@ -38,18 +48,26 @@ brass_migrate <- function(dir, pool = "default", target = NULL, dry_run = FALSE,
   if (dry_run || !nrow(todo)) return(todo[, c("key", "file", "checksum")])
   for (i in seq_len(nrow(todo))) {
     m <- todo[i, ]
-    statements <- split_sql(read_text(m$path))
+    is_r <- grepl("\\.R$", m$file)
+    statements <- if (is_r) character() else split_sql(read_text(m$path))
     brass_transaction(function(con) {
       take_migration_lock(ctx)
       # another process may have applied it while we waited for the lock
       done <- brass_query("SELECT 1 FROM schema_migrations WHERE migration_key = ?", list(m$key), pool = pool)
       if (nrow(done)) return(invisible())
+      if (is_r) {
+        env <- new.env(parent = envir)
+        env$con <- con
+        env$pool <- ctx$name
+        exprs <- parse(m$path, keep.source = FALSE, encoding = "UTF-8")
+        for (e in exprs) eval(e, env)
+      }
       for (s in statements) brass_execute(s, pool = pool)
       brass_execute(
         "INSERT INTO schema_migrations (migration_key, migration_name, app_version, status, applied_at, applied_by, details, checksum)
          VALUES (?, ?, ?, 'applied', ?, ?, ?, ?)",
         list(m$key, m$name, app_version, now_text(ctx), applied_by,
-             sprintf("%s (%d statements)", m$file, length(statements)), m$checksum), pool = pool)
+             if (is_r) sprintf("%s (R)", m$file) else sprintf("%s (%d statements)", m$file, length(statements)), m$checksum), pool = pool)
     }, pool = pool)
   }
   todo[, c("key", "file", "checksum")]
@@ -109,11 +127,11 @@ take_migration_lock <- function(ctx) {
 
 migration_plan <- function(dir, ctx) {
   if (!dir.exists(dir)) brass_abort(sprintf("Migration folder not found: %s", dir), class = "brassdb_migration")
-  files <- list.files(dir, pattern = "^[0-9]+_.+\\.sql$")
+  files <- list.files(dir, pattern = "^[0-9]+_.+\\.(sql|R)$")
   info <- data.frame(file = files, stringsAsFactors = FALSE)
-  info$engine <- ifelse(grepl("\\.sqlite\\.sql$", files), "sqlite",
-                        ifelse(grepl("\\.postgres\\.sql$", files), "postgres", "all"))
-  info$key <- sub("(\\.(sqlite|postgres))?\\.sql$", "", files)
+  info$engine <- ifelse(grepl("\\.sqlite\\.(sql|R)$", files), "sqlite",
+                        ifelse(grepl("\\.postgres\\.(sql|R)$", files), "postgres", "all"))
+  info$key <- sub("(\\.(sqlite|postgres))?\\.(sql|R)$", "", files)
   info <- info[info$engine %in% c("all", ctx$engine), ]
   # the engine-specific file wins over the shared one
   info <- info[order(info$key, info$engine == "all"), ]

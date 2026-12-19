@@ -86,3 +86,76 @@ test_that("R exits without pool's 'deleted before being returned' warning", {
   res$wait(30000)
   expect_false(any(grepl("deleted before being returned", res$read_all_error_lines())))
 })
+
+legacy_db <- function(env = parent.frame()) {
+  path <- tempfile(fileext = ".db")
+  withr::defer(brass_close_path(path), envir = env)
+  con <- brass_connect(path)
+  DBI::dbExecute(con, "CREATE TABLE t (v INTEGER)")
+  brass_release(con)
+  path
+}
+n_rows <- function(path) { con <- brass_connect(path); on.exit(brass_release(con)); DBI::dbGetQuery(con, "SELECT COUNT(*) AS n FROM t")$n }
+
+test_that("brass_with_transaction commits, and helpers that connect join it", {
+  path <- legacy_db()
+  con <- brass_connect(path)
+  helper <- function() { c2 <- brass_connect(path); on.exit(brass_release(c2)); DBI::dbExecute(c2, "INSERT INTO t VALUES (2)") }
+  out <- brass_with_transaction(con, { DBI::dbExecute(con, "INSERT INTO t VALUES (1)"); helper(); "done" })
+  expect_equal(out, "done")
+  expect_false(RSQLite::sqliteIsTransacting(con))
+  brass_release(con)
+  expect_equal(n_rows(path), 2)
+})
+
+test_that("brass_with_transaction rolls back everything, joined work included", {
+  path <- legacy_db()
+  con <- brass_connect(path); on.exit(brass_release(con))
+  helper <- function() { c2 <- brass_connect(path); on.exit(brass_release(c2)); DBI::dbExecute(c2, "INSERT INTO t VALUES (2)") }
+  expect_error(brass_with_transaction(con, { DBI::dbExecute(con, "INSERT INTO t VALUES (1)"); helper(); stop("boom") }), "boom")
+  expect_equal(n_rows(path), 0)
+  # the pool is usable afterwards and a new connection is not stuck in the transaction
+  expect_false(brass_in_transaction(brass_pool_for(path)))
+})
+
+test_that("nested brass_with_transaction is a savepoint", {
+  path <- legacy_db()
+  con <- brass_connect(path); on.exit(brass_release(con))
+  brass_with_transaction(con, {
+    DBI::dbExecute(con, "INSERT INTO t VALUES (1)")
+    try(brass_with_transaction(con, { DBI::dbExecute(con, "INSERT INTO t VALUES (2)"); stop("inner") }), silent = TRUE)
+  })
+  expect_equal(n_rows(path), 1)
+})
+
+test_that("brass_begin / commit / rollback, and release without either rolls back", {
+  path <- legacy_db()
+  con <- brass_connect(path)
+  brass_begin(con); DBI::dbExecute(con, "INSERT INTO t VALUES (1)"); brass_commit(con)
+  brass_begin(con); DBI::dbExecute(con, "INSERT INTO t VALUES (2)"); brass_rollback(con)
+  expect_equal(n_rows(path), 1)
+  brass_begin(con); DBI::dbExecute(con, "INSERT INTO t VALUES (3)")
+  j <- brass_connect(path); expect_identical(j, con); brass_release(j)     # a joiner does not end it
+  expect_true(RSQLite::sqliteIsTransacting(con))
+  brass_release(con)                                                       # the owner does
+  expect_false(brass_in_transaction(brass_pool_for(path)))
+  expect_equal(n_rows(path), 1)
+})
+
+test_that("a second writer waits for BEGIN IMMEDIATE instead of failing", {
+  skip_if_not_installed("callr")
+  path <- legacy_db()
+  con <- brass_connect(path); on.exit(brass_release(con))
+  bg <- callr::r_bg(function(path) {
+    con <- BrassDB::brass_connect(path)
+    BrassDB::brass_with_transaction(con, { DBI::dbExecute(con, "INSERT INTO t VALUES (1)"); Sys.sleep(1.5) })
+    BrassDB::brass_release(con)
+    TRUE
+  }, args = list(path = path))
+  Sys.sleep(0.8)
+  t0 <- Sys.time()
+  brass_with_transaction(con, DBI::dbExecute(con, "INSERT INTO t VALUES (2)"))
+  bg$wait(10000)
+  expect_true(bg$get_result())
+  expect_equal(n_rows(path), 2)
+})

@@ -37,6 +37,24 @@ Errors are classed (`brassdb_busy`, `brassdb_deadlock`, `brassdb_constraint`,
 `brassdb_pool_exhausted`, ...), so a handler can catch them with
 `tryCatch(..., brassdb_constraint = function(e) ...)`.
 
+## Moving an existing app over (the transition API)
+
+An app that already calls DBI directly can move one line at a time:
+
+| Before | After |
+|---|---|
+| `con <- dbConnect(RSQLite::SQLite(), db_path)` | `con <- brass_connect(db_path)` |
+| `dbDisconnect(con)` | `brass_release(con)` |
+| `dbWithTransaction(con, {...})` | `brass_with_transaction(con, {...})` |
+| `dbBegin(con)` / `dbCommit(con)` / `dbRollback(con)` | `brass_begin(con)` / `brass_commit(con)` / `brass_rollback(con)` |
+
+The connection now comes from a bounded pool, one per database file, with the
+engine defaults applied. Transactions start with `BEGIN IMMEDIATE` on SQLite,
+and a helper that calls `brass_connect()` while one is open gets the same
+connection, so it takes part in the transaction instead of waiting on its lock.
+`options(brassdb.track_connections = TRUE)` and `brass_open_connections()` find
+connections that are never released. CAIMS moved this way in phase 3.
+
 ## Repository layout
 
 | Path | What it holds |

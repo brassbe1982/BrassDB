@@ -1,6 +1,6 @@
 Package: BrassDB
 Title: Governed Database Access Layer for Enterprise 'shiny' Applications
-Version: 0.2.0
+Version: 0.3.0
 Authors@R: c(
     person("Ibrahim", "Niankara", role = c("aut", "cre"),
            email = "Ibrahim.niankara@aau.ac.ae"),
@@ -21,6 +21,7 @@ Depends:
 Imports: 
     DBI (>= 1.4.0),
     later,
+    methods,
     pool (>= 1.0.5),
     RSQLite (>= 3.54.1),
     RPostgres (>= 1.5.0)

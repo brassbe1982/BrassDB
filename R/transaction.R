@@ -75,6 +75,7 @@ run_outer <- function(ctx, code, isolation, sqlite_mode) {
   open <- TRUE
   ctx$tx_con <- con
   ctx$tx_depth <- 1L
+  ctx$tx_refs <- 0L
 
   res <- tryCatch(call_code(code, con), error = function(e) {
     try(DBI::dbExecute(con, "ROLLBACK"), silent = TRUE)

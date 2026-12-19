@@ -65,3 +65,35 @@ test_that("the SQL splitter respects quotes, comments and dollar quoting", {
   expect_equal(length(s), 4)
   expect_match(s[3], "PERFORM 1; END \\$\\$;$")
 })
+
+test_that("R migrations run in the migration's transaction, with con and legacy joins", {
+  path <- tempfile(fileext = ".db")
+  on.exit(brass_close_path(path), add = TRUE)
+  pool <- brass_pool_for(path)
+  dir <- tempfile("mig-"); dir.create(dir)
+  writeLines("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);", file.path(dir, "0001_base.sql"))
+  writeLines(c(
+    "# add a column only when it is missing",
+    "if (!'extra' %in% DBI::dbListFields(con, 't')) DBI::dbExecute(con, 'ALTER TABLE t ADD COLUMN extra TEXT')",
+    "legacy_insert(db)"), file.path(dir, "0002_extra.R"))
+  legacy_insert <- function(db) { c2 <- brass_connect(db); on.exit(brass_release(c2)); DBI::dbExecute(c2, "INSERT INTO t (v, extra) VALUES ('a', 'b')") }
+  db <- path
+  out <- brass_migrate(dir, pool = pool)
+  expect_equal(out$key, c("0001_base", "0002_extra"))
+  expect_equal(brass_query("SELECT v, extra FROM t", pool = pool)$extra, "b")
+  st <- brass_migration_status(dir, pool = pool)
+  expect_true(all(st$state == "applied"))
+  expect_match(brass_query("SELECT details FROM schema_migrations WHERE migration_key = '0002_extra'", pool = pool)$details, "\\(R\\)")
+})
+
+test_that("a failing R migration leaves nothing behind", {
+  path <- tempfile(fileext = ".db")
+  on.exit(brass_close_path(path), add = TRUE)
+  pool <- brass_pool_for(path)
+  dir <- tempfile("mig-"); dir.create(dir)
+  writeLines("CREATE TABLE t (id INTEGER PRIMARY KEY);", file.path(dir, "0001_base.sql"))
+  writeLines(c("DBI::dbExecute(con, 'INSERT INTO t DEFAULT VALUES')", "stop('half way')"), file.path(dir, "0002_bad.R"))
+  expect_error(brass_migrate(dir, pool = pool), "half way")
+  expect_equal(brass_query("SELECT COUNT(*) AS n FROM t", pool = pool)$n, 0)
+  expect_equal(brass_query("SELECT COUNT(*) AS n FROM schema_migrations WHERE migration_key = '0002_bad'", pool = pool)$n, 0)
+})

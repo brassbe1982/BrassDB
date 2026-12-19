@@ -33,7 +33,11 @@
 #' brass_close_path(path)
 brass_connect <- function(x = "default") {
   ctx <- legacy_ctx(x)
-  if (!is.null(ctx$tx_con)) return(ctx$tx_con)
+  if (!is.null(ctx$tx_con)) {
+    # join the open transaction; brass_release() of this handle leaves it open
+    ctx$tx_refs <- (if (is.null(ctx$tx_refs)) 0L else ctx$tx_refs) + 1L
+    return(ctx$tx_con)
+  }
   con <- checkout(ctx)
   key <- conn_key(con)
   .brass$legacy[[key]] <- ctx$name
@@ -71,8 +75,19 @@ brass_release <- function(con) {
   if (is.null(con)) return(invisible(TRUE))
   key <- tryCatch(conn_key(con), error = function(e) NULL)
   name <- if (is.null(key)) NULL else .brass$legacy[[key]]
-  # the connection of an open brass_transaction(): leave it to the transaction
-  for (ctx in .brass$pools) if (!is.null(ctx$tx_con) && identical(ctx$tx_con, con)) return(invisible(TRUE))
+  # the connection of an open transaction
+  for (ctx in .brass$pools) if (!is.null(ctx$tx_con) && identical(ctx$tx_con, con)) {
+    refs <- if (is.null(ctx$tx_refs)) 0L else ctx$tx_refs
+    if (refs > 0L) { ctx$tx_refs <- refs - 1L; return(invisible(TRUE)) }   # a joiner lets go
+    # the owner of a brass_begin() transaction releases it without commit or
+    # rollback (an error path): roll back, so the next user starts clean
+    if (identical(ctx$tx_kind, "begin")) {
+      end_legacy_tx(ctx, con, "ROLLBACK")
+      metrics_error(ctx$name, "brassdb_released_in_transaction")
+      break
+    }
+    return(invisible(TRUE))
+  }
   if (is.null(name)) {
     # not ours: an ordinary connection, or one already released
     if (!is.null(key) && isTRUE(.brass$released[[key]])) return(invisible(TRUE))
@@ -158,4 +173,156 @@ conn_key <- function(con) {
 in_open_transaction <- function(con) {
   if (inherits(con, "SQLiteConnection")) return(isTRUE(tryCatch(RSQLite::sqliteIsTransacting(con), error = function(e) FALSE)))
   FALSE
+}
+
+#' Transactions on a legacy connection
+#'
+#' Drop-in replacements for [DBI::dbWithTransaction()], [DBI::dbBegin()],
+#' [DBI::dbCommit()] and [DBI::dbRollback()] on a connection from
+#' [brass_connect()].
+#'
+#' On SQLite the transaction starts with `BEGIN IMMEDIATE`: it takes the write
+#' lock at the start and waits up to `busy_timeout_ms` for it, instead of
+#' failing with "database is locked" when a read turns into a write.
+#'
+#' While it is open, [brass_connect()] on the same pool returns this same
+#' connection, so helpers that open their own connection (an audit log
+#' writer, a posting routine) take part in the transaction instead of waiting
+#' on its lock. A nested `brass_with_transaction()` becomes a savepoint.
+#'
+#' A `brass_begin()` transaction whose connection is released before
+#' `brass_commit()` or `brass_rollback()` is rolled back.
+#'
+#' @param con A connection from [brass_connect()]. Other DBI connections work
+#'   too, without the pooling behaviour.
+#' @param code Code to run; its value is returned. As with
+#'   [DBI::dbWithTransaction()], it is evaluated in the calling environment.
+#' @param sqlite_mode `"immediate"` (default) or `"deferred"`.
+#' @return `brass_with_transaction()`: the value of `code`. The others: `TRUE` invisibly.
+#' @export
+#' @examples
+#' path <- tempfile(fileext = ".db")
+#' con <- brass_connect(path)
+#' DBI::dbExecute(con, "CREATE TABLE t (v INTEGER)")
+#' brass_with_transaction(con, {
+#'   DBI::dbExecute(con, "INSERT INTO t VALUES (1)")
+#'   inner <- brass_connect(path)          # the same connection
+#'   DBI::dbExecute(inner, "INSERT INTO t VALUES (2)")
+#'   brass_release(inner)                  # leaves the transaction open
+#' })
+#' DBI::dbGetQuery(con, "SELECT COUNT(*) AS n FROM t")
+#' brass_release(con)
+#' brass_close_path(path)
+brass_with_transaction <- function(con, code, sqlite_mode = c("immediate", "deferred")) {
+  sqlite_mode <- match.arg(sqlite_mode)
+  expr <- substitute(code)
+  env <- parent.frame()
+  run <- function() eval(expr, env)
+  ctx <- ctx_of_connection(con)
+  if (is.null(ctx)) return(plain_transaction(con, run, sqlite_mode))
+  if (!is.null(ctx$tx_con)) {
+    if (identical(ctx$tx_con, con)) return(run_savepoint(ctx, run))
+    brass_abort(sprintf("Pool '%s' already has a transaction open on another connection; nest the work inside it.", ctx$name),
+                class = "brassdb_config")
+  }
+  start_legacy_tx(ctx, con, "block", sqlite_mode)
+  open <- TRUE
+  on.exit(if (open) end_legacy_tx(ctx, con, "ROLLBACK"), add = TRUE)
+  res <- tryCatch(run(), error = function(e) {
+    end_legacy_tx(ctx, con, "ROLLBACK"); open <<- FALSE
+    metrics_rollback(ctx$name)
+    stop(e)
+  })
+  commit <- tryCatch(DBI::dbExecute(con, "COMMIT"), error = function(e) e)
+  if (inherits(commit, "error")) {
+    end_legacy_tx(ctx, con, "ROLLBACK"); open <- FALSE
+    metrics_rollback(ctx$name)
+    rethrow_classified(commit, ctx, "commit")
+  }
+  end_legacy_tx(ctx, con, NULL); open <- FALSE
+  metrics_commit(ctx$name)
+  res
+}
+
+#' @rdname brass_with_transaction
+#' @export
+brass_begin <- function(con, sqlite_mode = c("immediate", "deferred")) {
+  sqlite_mode <- match.arg(sqlite_mode)
+  ctx <- ctx_of_connection(con)
+  if (is.null(ctx)) {
+    DBI::dbExecute(con, begin_sql(con, sqlite_mode))
+    return(invisible(TRUE))
+  }
+  if (!is.null(ctx$tx_con))
+    brass_abort(sprintf("A transaction is already open on pool '%s'.", ctx$name), class = "brassdb_config")
+  start_legacy_tx(ctx, con, "begin", sqlite_mode)
+  invisible(TRUE)
+}
+
+#' @rdname brass_with_transaction
+#' @export
+brass_commit <- function(con) {
+  ctx <- ctx_of_connection(con)
+  if (is.null(ctx) || !identical(ctx$tx_con, con)) { DBI::dbExecute(con, "COMMIT"); return(invisible(TRUE)) }
+  r <- tryCatch(DBI::dbExecute(con, "COMMIT"), error = function(e) e)
+  if (inherits(r, "error")) {
+    end_legacy_tx(ctx, con, "ROLLBACK")
+    metrics_rollback(ctx$name)
+    rethrow_classified(r, ctx, "commit")
+  }
+  end_legacy_tx(ctx, con, NULL)
+  metrics_commit(ctx$name)
+  invisible(TRUE)
+}
+
+#' @rdname brass_with_transaction
+#' @export
+brass_rollback <- function(con) {
+  ctx <- ctx_of_connection(con)
+  if (is.null(ctx) || !identical(ctx$tx_con, con)) { DBI::dbExecute(con, "ROLLBACK"); return(invisible(TRUE)) }
+  end_legacy_tx(ctx, con, "ROLLBACK")
+  metrics_rollback(ctx$name)
+  invisible(TRUE)
+}
+
+begin_sql <- function(con, sqlite_mode) {
+  if (inherits(con, "SQLiteConnection")) {
+    if (sqlite_mode == "immediate") "BEGIN IMMEDIATE" else "BEGIN DEFERRED"
+  } else "BEGIN"
+}
+
+start_legacy_tx <- function(ctx, con, kind, sqlite_mode) {
+  tx_exec(ctx, con, begin_sql(con, sqlite_mode))
+  ctx$tx_con <- con
+  ctx$tx_depth <- 1L
+  ctx$tx_refs <- 0L
+  ctx$tx_kind <- kind
+  invisible()
+}
+
+end_legacy_tx <- function(ctx, con, sql) {
+  if (!is.null(sql)) try(DBI::dbExecute(con, sql), silent = TRUE)
+  ctx$tx_con <- NULL
+  ctx$tx_depth <- 0L
+  ctx$tx_refs <- 0L
+  ctx$tx_kind <- NULL
+  invisible()
+}
+
+plain_transaction <- function(con, run, sqlite_mode) {
+  DBI::dbExecute(con, begin_sql(con, sqlite_mode))
+  ok <- FALSE
+  on.exit(if (!ok) try(DBI::dbExecute(con, "ROLLBACK"), silent = TRUE), add = TRUE)
+  res <- run()
+  DBI::dbExecute(con, "COMMIT")
+  ok <- TRUE
+  res
+}
+
+# The pool a brass_connect() connection belongs to, or NULL.
+ctx_of_connection <- function(con) {
+  for (ctx in .brass$pools) if (!is.null(ctx$tx_con) && identical(ctx$tx_con, con)) return(ctx)
+  key <- tryCatch(conn_key(con), error = function(e) NULL)
+  name <- if (is.null(key)) NULL else .brass$legacy[[key]]
+  if (is.null(name)) NULL else .brass$pools[[name]]
 }

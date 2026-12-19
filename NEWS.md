@@ -1,3 +1,26 @@
+# BrassDB 0.3.0
+
+Phase 3: CAIMS on BrassDB, still on SQLite.
+
+* Transition API for apps that call DBI directly: `brass_connect()` and
+  `brass_release()` (a pooled connection per SQLite file, released safely more
+  than once), `brass_with_transaction()`, `brass_begin()`, `brass_commit()`,
+  `brass_rollback()`. Transactions start with `BEGIN IMMEDIATE`, nest as
+  savepoints, and code that calls `brass_connect()` inside one joins it.
+  `brass_pool_for()`, `brass_close_path()`.
+* `brass_open_connections()` with `options(brassdb.track_connections = TRUE)`
+  lists connections checked out and never released.
+* `brass_migrate()` runs R migrations (`NNNN_name.R`) as well as SQL ones, with
+  `con` and `pool` defined, inside the migration's transaction.
+* `brass_check_sqlite_file()` checks a SQLite file before a restore.
+* Pools keep their timers on a private `later` loop, so `shiny::testServer()`
+  and promise code that waits for the global loop to empty no longer hang, and
+  pools are closed at exit, so R no longer reports their idle connections as
+  "deleted before being returned".
+* `bench/caims_baseline.R --brassdb` runs the ten CAIMS operations through the
+  legacy pools; `tools/caims_concurrent_posting.R` posts invoices from several
+  R processes at once.
+
 # BrassDB 0.2.0
 
 Phase 2: migrations and portability.
