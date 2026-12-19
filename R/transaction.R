@@ -63,7 +63,7 @@ run_outer <- function(ctx, code, isolation, sqlite_mode) {
     if (open) try(DBI::dbExecute(con, "ROLLBACK"), silent = TRUE)   # interrupt or unexpected exit
     ctx$tx_con <- NULL
     ctx$tx_depth <- 0L
-    pool::poolReturn(con)
+    pool_return(ctx, con)
   }, add = TRUE)
 
   begin <- if (ctx$engine == "sqlite") {

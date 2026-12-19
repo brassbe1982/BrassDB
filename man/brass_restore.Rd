@@ -8,6 +8,7 @@ brass_restore(
   file,
   pool = "default",
   safety_backup = TRUE,
+  require_manifest = TRUE,
   pg_restore = Sys.which("pg_restore")
 )
 }
@@ -18,6 +19,10 @@ brass_restore(
 
 \item{safety_backup}{Take a backup of the current data first. Its path is
 returned.}
+
+\item{require_manifest}{If \code{FALSE}, a SQLite file without a manifest (for
+example an older backup made by \code{file.copy()}) is accepted after
+\verb{PRAGMA integrity_check} passes.}
 
 \item{pg_restore}{Path to \code{pg_restore} (PostgreSQL only).}
 }

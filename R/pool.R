@@ -3,6 +3,9 @@
 # transaction (if any).
 .brass <- new.env(parent = emptyenv())
 .brass$pools <- list()
+.brass$legacy <- list()     # brass_connect(): connection key -> pool name
+.brass$where <- list()      # brass_connect() callers, when brassdb.track_connections is TRUE
+.brass$released <- list()   # keys already returned, so a second release is a no-op
 
 #' Open a bounded connection pool
 #'
@@ -32,12 +35,17 @@ brass_pool <- function(config, name = "default", replace = FALSE) {
     brass_close(name)
   }
   drv_args <- driver_args(config)
+  # pool schedules its idle and validation timers with later(). Keep them on a
+  # private loop so they never sit on the global one: code that waits for the
+  # global loop to empty (shiny::testServer(), promises) would otherwise wait
+  # for the next idle timeout. The private loop runs at every checkout.
+  loop <- later::create_loop(parent = NULL)
   p <- tryCatch(
-    do.call(pool::dbPool, c(drv_args, list(
+    later::with_loop(loop, do.call(pool::dbPool, c(drv_args, list(
       minSize = config$pool_min, maxSize = config$pool_max,
       idleTimeout = config$idle_timeout, validationInterval = 60,
       onCreate = function(con) apply_engine_defaults(con, config)
-    ))),
+    )))),
     error = function(e) brass_abort(sprintf("BrassDB could not open pool '%s' on %s.", name, config$engine),
                                     class = classify_error(e, config$engine), parent = e)
   )
@@ -46,6 +54,7 @@ brass_pool <- function(config, name = "default", replace = FALSE) {
   ctx$engine <- config$engine
   ctx$config <- config
   ctx$pool <- p
+  ctx$loop <- loop
   ctx$tx_con <- NULL
   ctx$tx_depth <- 0L
   ctx$metrics <- new_metrics()
@@ -63,7 +72,8 @@ brass_close <- function(name = "default") {
   for (n in names_to_close) {
     ctx <- .brass$pools[[n]]
     if (is.null(ctx)) next
-    try(pool::poolClose(ctx$pool), silent = TRUE)
+    try(later::with_loop(ctx$loop, pool::poolClose(ctx$pool)), silent = TRUE)
+    try(later::destroy_loop(ctx$loop), silent = TRUE)
     .brass$pools[[n]] <- NULL
   }
   invisible(TRUE)
@@ -119,15 +129,16 @@ apply_engine_defaults <- function(con, cfg) {
 with_connection <- function(ctx, f) {
   if (!is.null(ctx$tx_con)) return(f(ctx$tx_con))
   con <- checkout(ctx)
-  on.exit(pool::poolReturn(con), add = TRUE)
+  on.exit(pool_return(ctx, con), add = TRUE)
   f(con)
 }
 
 checkout <- function(ctx) {
   t0 <- Sys.time()
   deadline <- t0 + ctx$config$checkout_timeout
+  pool_housekeeping(ctx)
   repeat {
-    con <- tryCatch(pool::poolCheckout(ctx$pool), error = function(e) e)
+    con <- tryCatch(later::with_loop(ctx$loop, pool::poolCheckout(ctx$pool)), error = function(e) e)
     if (!inherits(con, "error")) break
     exhausted <- grepl("maximum number of objects", conditionMessage(con), ignore.case = TRUE)
     if (!exhausted) rethrow_classified(con, ctx, "checkout")
@@ -141,6 +152,7 @@ checkout <- function(ctx) {
     later::run_now(0.01)
     Sys.sleep(0.01)
   }
+  add_exit_sentinel(ctx, con)
   metrics_checkout(ctx$name, as.numeric(difftime(Sys.time(), t0, units = "secs")) * 1000)
   con
 }
@@ -157,4 +169,32 @@ checkout <- function(ctx) {
 #' @export
 brass_with_connection <- function(f, pool = "default") {
   with_connection(get_ctx(pool), f)
+}
+
+# Return a connection to its pool; the pool's idle timer goes on the private loop.
+pool_return <- function(ctx, con) later::with_loop(ctx$loop, pool::poolReturn(con))
+
+# Run the pool's due timers (idle connections closed, validation).
+pool_housekeeping <- function(ctx) {
+  if (!is.null(ctx$loop) && later::exists_loop(ctx$loop)) try(later::run_now(0, loop = ctx$loop), silent = TRUE)
+  invisible()
+}
+
+# pool registers an exit-time finalizer on each connection that warns
+# "Checked-out object deleted before being returned" for every connection of a
+# pool still open when R quits, idle ones included. R runs exit finalizers
+# newest first, so a sentinel registered after the connection's own finalizer
+# can close the pool before that warning fires.
+add_exit_sentinel <- function(ctx, con) {
+  md <- attr(con, "pool_metadata", exact = TRUE)
+  if (!is.environment(md) || isTRUE(md$brass_sentinel)) return(invisible())
+  md$brass_sentinel <- TRUE
+  name <- ctx$name
+  sentinel <- new.env(parent = emptyenv())
+  ctx$sentinels <- c(ctx$sentinels, sentinel)   # kept alive with the pool, so only exit or close triggers it
+  reg.finalizer(sentinel, function(e) {
+    cur <- .brass$pools[[name]]
+    if (identical(cur, ctx)) try(brass_close(name), silent = TRUE)
+  }, onexit = TRUE)
+  invisible()
 }

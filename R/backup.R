@@ -53,19 +53,29 @@ brass_backup <- function(file, pool = "default", pg_dump = Sys.which("pg_dump"))
 #' @param pool Pool name.
 #' @param safety_backup Take a backup of the current data first. Its path is
 #'   returned.
+#' @param require_manifest If `FALSE`, a SQLite file without a manifest (for
+#'   example an older backup made by `file.copy()`) is accepted after
+#'   `PRAGMA integrity_check` passes.
 #' @param pg_restore Path to `pg_restore` (PostgreSQL only).
 #' @return A list: `restored` (`TRUE`), `tables` (row counts after restore),
 #'   `safety_backup` (path or `NA`).
 #' @export
-brass_restore <- function(file, pool = "default", safety_backup = TRUE, pg_restore = Sys.which("pg_restore")) {
+brass_restore <- function(file, pool = "default", safety_backup = TRUE, require_manifest = TRUE,
+                          pg_restore = Sys.which("pg_restore")) {
   ctx <- get_ctx(pool)
   if (!file.exists(file)) brass_abort(sprintf("Backup file not found: %s", file), class = "brassdb_backup")
   mf <- paste0(file, ".manifest")
-  if (!file.exists(mf)) brass_abort("Backup has no manifest; refusing to restore an unverified file.", class = "brassdb_backup")
-  manifest <- as.list(read.dcf(mf)[1, ])
-  if (manifest$engine != ctx$engine) brass_abort(sprintf("Backup is for %s, pool is %s.", manifest$engine, ctx$engine), class = "brassdb_backup")
-  if (!identical(file_hash(file), manifest$sha256)) brass_abort("Backup checksum does not match its manifest; the file is damaged or was changed.",
-                                                                class = "brassdb_backup")
+  manifest <- NULL
+  if (file.exists(mf)) {
+    manifest <- as.list(read.dcf(mf)[1, ])
+    if (manifest$engine != ctx$engine) brass_abort(sprintf("Backup is for %s, pool is %s.", manifest$engine, ctx$engine), class = "brassdb_backup")
+    if (!identical(file_hash(file), manifest$sha256)) brass_abort("Backup checksum does not match its manifest; the file is damaged or was changed.",
+                                                                  class = "brassdb_backup")
+  } else if (isTRUE(require_manifest)) {
+    brass_abort("Backup has no manifest; refusing to restore an unverified file.", class = "brassdb_backup")
+  } else if (ctx$engine != "sqlite") {
+    brass_abort("A PostgreSQL backup needs its manifest.", class = "brassdb_backup")
+  }
   if (ctx$engine == "sqlite") check_sqlite_file(file) else pg_list_archive(ctx, file, pg_restore)
   if (!is.null(ctx$tx_con)) brass_abort("brass_restore() cannot run inside a transaction.", class = "brassdb_backup")
 
@@ -86,19 +96,34 @@ brass_restore <- function(file, pool = "default", safety_backup = TRUE, pg_resto
                               paste0("--dbname=", ctx$config$dbname), file), dbname_arg = FALSE)
   }
   counts <- table_counts(ctx)
-  expected <- manifest_counts(manifest$tables)
+  expected <- manifest_counts(manifest$tables)   # empty without a manifest
   common <- intersect(names(expected), names(counts))
   if (!all(counts[common] == expected[common]))
     brass_abort("Row counts after restore differ from the backup manifest.", class = "brassdb_backup")
   list(restored = TRUE, tables = counts, safety_backup = safety)
 }
 
-check_sqlite_file <- function(file) {
+check_sqlite_file <- function(file, tables = NULL) {
   con <- DBI::dbConnect(RSQLite::SQLite(), file, flags = RSQLite::SQLITE_RO)
   on.exit(DBI::dbDisconnect(con))
   res <- DBI::dbGetQuery(con, "PRAGMA integrity_check")[[1]]
   if (!identical(res, "ok")) brass_abort(paste("SQLite integrity check failed:", paste(res, collapse = "; ")), class = "brassdb_backup")
+  missing <- tables[!vapply(tables, function(t) DBI::dbExistsTable(con, t), logical(1))]
+  if (length(missing)) brass_abort(paste("SQLite file lacks tables:", paste(missing, collapse = ", ")), class = "brassdb_backup")
   invisible(TRUE)
+}
+
+#' Check a SQLite file before using it
+#'
+#' Opens the file read-only, runs `PRAGMA integrity_check`, and checks that
+#' the given tables exist. For backup files and uploads, which are not pooled.
+#'
+#' @param file SQLite file.
+#' @param tables Tables that must exist.
+#' @return `TRUE` if the file passes, `FALSE` otherwise.
+#' @export
+brass_check_sqlite_file <- function(file, tables = NULL) {
+  isTRUE(tryCatch(check_sqlite_file(file, tables), error = function(e) FALSE))
 }
 
 table_counts <- function(ctx) {
