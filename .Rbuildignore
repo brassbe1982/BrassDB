@@ -10,3 +10,8 @@
 ^renv$
 ^renv\.lock$
 ^\.lintr$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^doc$
+^Meta$

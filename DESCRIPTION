@@ -1,6 +1,6 @@
 Package: BrassDB
 Title: Governed Database Access Layer for Enterprise 'shiny' Applications
-Version: 0.5.0
+Version: 0.6.0
 Authors@R: c(
     person("Ibrahim", "Niankara", role = c("aut", "cre"),
            email = "Ibrahim.niankara@aau.ac.ae"),
@@ -12,7 +12,7 @@ Description: One database-access layer for 'shiny' applications built by
     scoping across 'SQLite' and 'PostgreSQL', on top of 'DBI', 'pool',
     'RSQLite' and 'RPostgres'.
 License: MIT + file LICENSE
-URL: https://github.com/brassbe1982/BrassDB
+URL: https://github.com/brassbe1982/BrassDB, https://brassbe1982.github.io/BrassDB/
 BugReports: https://github.com/brassbe1982/BrassDB/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
@@ -30,7 +30,10 @@ Imports:
 Suggests: 
     callr,
     duckdb (>= 2.0.1),
+    knitr,
+    rmarkdown,
     testthat (>= 3.0.0),
     withr
+VignetteBuilder: knitr
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.2

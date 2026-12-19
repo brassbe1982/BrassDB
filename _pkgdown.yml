@@ -1,0 +1,36 @@
+url: https://brassbe1982.github.io/BrassDB/
+template:
+  bootstrap: 5
+navbar:
+  structure:
+    left: [intro, reference, articles, news]
+articles:
+- title: Guides
+  contents:
+  - postgres-migration
+  - clinics-documents-jobs
+reference:
+- title: Pools and configuration
+  contents: [brass_config, brass_pool, brass_pools, brass_pool_for, brass_close, brass_close_path, brass_engine, brass_engines, brass_health]
+- title: Queries and transactions
+  contents: [brass_query, brass_insert, brass_upsert, brass_transaction, brass_with_connection, brass_ident]
+- title: Moving an existing app (transition API)
+  contents: [brass_connect, brass_with_transaction, brass_open_connections, brass_sqlite_sql, brass_install_sqlite_compat, brass_drop_redirected]
+- title: Portable SQL
+  contents: [brass_sql]
+- title: Audit
+  contents: [brass_audit, brass_audit_setup, brass_with_actor]
+- title: Migrations, copy and schema
+  contents: [brass_migrate, brass_migration_status, brass_copy_database, brass_translate_schema, brass_write_schema, brass_table_checksum, brass_check_sqlite_file]
+- title: Backup and restore
+  contents: [brass_backup, brass_check_backup, brass_restore]
+- title: Clinics
+  contents: [brass_with_clinic, brass_clinic_scope, brass_clinic_status]
+- title: Documents
+  contents: [brass_document_put, brass_document_setup, brass_document_reconcile, brass_document_types]
+- title: Background jobs
+  contents: [brass_job_submit, brass_job_worker, brass_job_setup]
+- title: Metrics
+  contents: [brass_metrics, brass_metrics_write]
+- title: Package
+  contents: [BrassDB-package]

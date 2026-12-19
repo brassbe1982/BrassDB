@@ -7,7 +7,7 @@ calls `brass_*()` functions and never calls `DBI::dbConnect()` itself, so
 pooling, transactions with retry, in-transaction audit, versioned migrations and
 clinic scoping apply in one place, on SQLite and PostgreSQL.
 
-Status: **version 0.2 (phase 2, migrations and portability)**. See `NEWS.md` for what it
+Status: **version 0.6 (phase 7 preparation; 1.0 follows 30 days of CAIMS in production)**. Start with `vignette("BrassDB")`. See `NEWS.md` for what it
 contains and `DECISIONS.md` for the approved decisions.
 
 ## Use in a Shiny app
@@ -121,7 +121,9 @@ brass_job_status(id)$status; brass_job_result(id)
 |---|---|
 | `R/`, `tests/` | The package and its tests (testthat edition 3), run on both engines |
 | `.github/workflows/R-CMD-check.yaml` | R CMD check on Windows and Ubuntu; Ubuntu runs PostgreSQL 19 |
-| `DECISIONS.md` | Decisions D1 to D4 and the standing rules |
+| `DECISIONS.md` | Decisions D1 to D8, the fork gates and the standing rules |
+| `vignettes/` | Getting started; moving a SQLite app to PostgreSQL; clinics, documents and jobs |
+| `_pkgdown.yml` | The reference site (`pkgdown::build_site()`) |
 | `inst/NOTICE` | Third-party licences of the imported packages |
 | `tools/caims_sql_inventory.R` | Lists every database call in CAIMS |
 | `inventory/caims_sql.csv` | The porting worklist for phases 3 and 4 (plus `_summary.txt`) |

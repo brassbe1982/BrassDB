@@ -11,3 +11,5 @@ renv/staging/
 *.db
 *.sqlite
 config/secrets*
+docs/
+inst/doc

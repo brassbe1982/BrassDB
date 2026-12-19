@@ -90,6 +90,42 @@ Source: "BrassDB development plan" (Claude Doc), approved by BRASS on
 - No engine source is forked or vendored before phase 7 and a recorded fork gate.
 - Functions use the `brass_` prefix (CAIMS already defines `db_*` helpers).
 
+## D7. Fork gates checked for 1.0 (phase 7): no fork
+
+- Recorded: 2026-12-19. Each dependency was checked against its gate in the
+  plan's "Differentiation roadmap for each dependency". None is met, so every
+  dependency stays an unmodified import and BrassDB has no compiled code.
+
+| Dependency | Gate | Evidence | Result |
+|---|---|---|---|
+| RPostgres 1.5.0 | A needed capability its public functions cannot reach, shown by a benchmark | LISTEN/NOTIFY (`postgresWaitForNotify()`), COPY (`dbWriteTable()`), statement timeouts and interrupts are all public. Pooled queries take 0.7-0.8 ms; PostgreSQL p99 under 45 ms at 250 virtual users (phase 4). | Not met |
+| RSQLite 3.54.1 | A customer requires offline operation | the first clinic runs on a server at the clinic (D3 outcome); no offline requirement. | Not met |
+| duckdb 2.0.1 | A function that must run inside DuckDB | Phase 6 not triggered (D6); DuckDB unused. | Not met |
+| pool 1.0.5 | Wrapping pool cannot deliver backpressure or the metrics | BrassDB wraps it with a bounded checkout wait (`checkout_timeout`, classed `brassdb_pool_exhausted`), per-pool metrics (`brass_metrics()`) and a private `later` loop; all delivered on top of the public API. | Not met |
+| DBI 1.4.0 | Never forked | BrassDB stays DBI-compliant. | - |
+
+- Re-check: at each new customer, when a gate's trigger appears, and before 1.0.
+
+## D8. Package name and CRAN readiness (phase 7)
+
+- Checked: 2026-12-19. "BrassDB" is not on CRAN, current or archived
+  (cloud.r-project.org: no package page, no archive folder); the only
+  similar name is the unrelated "brassica".
+- Submission to CRAN needs the owner's approval and follows the single push to
+  GitHub (development plan; owner's instruction to keep the repository local
+  until the end).
+
+## D9. Open-core split at 1.0: everything stays in the MIT package
+
+- Decided: 2026-12-19, by BRASS (phase 7).
+- Decision: all current features stay in BrassDB (MIT), including clinic
+  scoping, the document store and background jobs. BrassDB.enterprise is still
+  created only when the first closed feature exists (D2); candidates are later
+  features such as the pool governor and monitoring dashboards.
+- Why: one package to maintain until a customer needs a closed feature; a
+  feature can move to the enterprise package later only if it was never
+  published under MIT, so new closed features are kept out of this repository.
+
 ## Fork gates
 
-None opened. See the plan's "Differentiation roadmap for each dependency".
+None opened (D7). See the plan's "Differentiation roadmap for each dependency".

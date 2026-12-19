@@ -1,0 +1,92 @@
+---
+title: "Clinics, documents and background jobs"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Clinics, documents and background jobs}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+## Several sites in one database
+
+One customer has one database. When it has several sites, each site's rows
+carry a `clinic_id`. On PostgreSQL the scope is a row-level security policy,
+so it holds for every query the app sends, joins and aggregates included. It
+fails closed: a connection with no clinic set sees no rows, and an insert
+without a clinic is refused.
+
+```{r, eval = FALSE}
+# the app's pool, with a login that does NOT own the tables
+brass_pool(brass_config("postgres", dbname = "caims", user = "caims_app", clinic_id = 1))
+
+# once, as the owner (in a migration): add the column and the policy
+brass_clinic_scope(c("patients", "invoices"), existing = 1)
+
+brass_query("SELECT COUNT(*) FROM patients")                       # clinic 1 only
+brass_with_clinic(2, function() brass_query("SELECT COUNT(*) FROM patients"))
+brass_clinic_status()                                              # which tables are scoped
+```
+
+The owner and superusers bypass the policy, so migrations and restores see
+everything. Backups and reports across sites use a login with `BYPASSRLS`. On
+SQLite there is no row-level security: the column is added and the app filters
+by `brass_clinic_id()`. Customers with several sites run on PostgreSQL.
+
+## Document store
+
+Uploaded files go to a content-addressed store. Each file is named by its
+SHA-256, its type is checked from its first bytes rather than from its name,
+and the hash is checked again on every read. Metadata lives in the
+`brass_documents` table.
+
+```{r}
+library(BrassDB)
+path <- tempfile(fileext = ".db")
+brass_pool(brass_config("sqlite", path = path))
+options(brassdb.document_root = file.path(tempdir(), "store"))
+brass_document_setup()
+
+f <- tempfile(fileext = ".txt")
+writeLines("Résultat d'analyse : normal", f)
+d <- brass_document_put(f, original_name = "resultat.txt", category = "lab",
+                        owner_type = "patient", owner_id = 1)
+brass_document_info(d$id)[, c("id", "original_name", "mime_type", "size_bytes")]
+out <- brass_document_get(d$id, dest = tempfile())
+readLines(out)
+```
+
+A file is written to staging, moved to its final place, and only then is its
+row committed. If the process dies in between, the store holds a file without
+a row. `brass_document_reconcile(fix = TRUE)`, run nightly, removes such
+orphans and reports missing or damaged files.
+
+```{r}
+brass_document_reconcile()
+```
+
+## Background jobs
+
+Work that takes more than a second or two (a backup, a report, sending
+messages) runs in a worker process, not in a user's Shiny session.
+
+```{r}
+brass_job_setup()
+id <- brass_job_submit("add", list(a = 2, b = 3))
+brass_job_worker(list(add = function(p, job) p$a + p$b), idle_exit = 0)
+brass_job_status(id)$status
+brass_job_result(id)
+```
+
+On PostgreSQL several workers can share the queue: each job is claimed with
+`FOR UPDATE SKIP LOCKED`, so it runs exactly once. A failed job is retried up
+to its `max_attempts`, and a job whose worker died is put back in the queue.
+On a server, run the worker as a service (CAIMS ships a systemd unit).
+
+```{r, include = FALSE}
+brass_close()
+unlink(path)
+```

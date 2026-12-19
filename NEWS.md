@@ -1,3 +1,14 @@
+# BrassDB 0.6.0
+
+Phase 7 preparation (no change to behaviour).
+
+* Three vignettes: "Getting started with BrassDB" (runs on SQLite), "Moving an
+  existing SQLite app to PostgreSQL" and "Clinics, documents and background
+  jobs".
+* `_pkgdown.yml` for the reference site, with the functions grouped by task.
+* `DECISIONS.md`: D7 (fork gates checked, none met, no fork) and D8 (the name
+  "BrassDB" is free on CRAN).
+
 # BrassDB 0.5.0
 
 Phase 5: multi-clinic and documents.
