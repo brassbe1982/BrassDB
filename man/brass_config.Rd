@@ -30,6 +30,7 @@ brass_config(
   sqlite_compat = NULL,
   schema = NULL,
   local_tz = NULL,
+  clinic_id = NULL,
   file = NULL,
   ...
 )
@@ -78,6 +79,10 @@ SQLite; see \code{\link[=brass_sqlite_sql]{brass_sqlite_sql()}}.}
 
 \item{local_tz}{Time zone of SQLite's \code{'localtime'} modifier under
 \code{sqlite_compat}, \code{"UTC"} by default.}
+
+\item{clinic_id}{The clinic (site) this pool works for; see
+\code{\link[=brass_with_clinic]{brass_with_clinic()}}. On PostgreSQL every connection sets
+\code{brass.clinic_id} to it. \code{NULL} (default) sets none.}
 
 \item{file}{Optional DCF settings file.}
 

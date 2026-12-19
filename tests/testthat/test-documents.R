@@ -1,0 +1,108 @@
+write_pdf <- function(text = "report") {
+  f <- tempfile(fileext = ".pdf")
+  writeBin(c(charToRaw("%PDF-1.4\n"), charToRaw(text), charToRaw("\n%%EOF\n")), f)
+  f
+}
+
+test_that("file types are checked by content, not only by name", {
+  expect_true(all(c("pdf", "png", "jpg", "docx", "xlsx", "dcm", "csv") %in% brass_document_types()$extension))
+})
+
+for (engine in test_engines()) {
+  test_that(paste0("[", engine, "] put, get, deduplicate, delete and reconcile"), {
+    local_pool(engine)
+    store <- withr::local_tempdir()
+    brass_document_setup()
+    f <- write_pdf("scan 1")
+    d <- brass_with_actor("rh.test", function()
+      brass_document_put(f, original_name = "Contrat Mariam.pdf", category = "employee", owner_type = "employee", owner_id = 7, store = store))
+    expect_equal(d$sha256, BrassDB:::file_sha256(f))
+    expect_match(d$sha256, "^[0-9a-f]{64}$")
+    expect_equal(d$mime_type, "application/pdf")
+    info <- brass_document_info(d$id)
+    expect_equal(info$created_by, "rh.test")
+    expect_equal(info$original_name, "Contrat Mariam.pdf")
+    p <- brass_document_get(d$id, store = store)
+    expect_identical(readBin(p, "raw", 1e4), readBin(f, "raw", 1e4))
+    dest <- tempfile(fileext = ".pdf")
+    expect_equal(brass_document_get(d$id, dest = dest, store = store), dest)
+    # the same content is stored once
+    d2 <- brass_document_put(f, original_name = "copie.pdf", store = store)
+    expect_equal(d2$sha256, d$sha256)
+    expect_length(list.files(file.path(store, "objects"), recursive = TRUE), 1)
+
+    # refused: wrong content for the extension, unknown type, too big, empty
+    exe <- tempfile(fileext = ".pdf"); writeBin(as.raw(c(0x4d, 0x5a, 0x90, 0)), exe)
+    expect_error(brass_document_put(exe, store = store), class = "brassdb_document_type")
+    sh <- tempfile(fileext = ".sh"); writeLines("rm -rf /", sh)
+    expect_error(brass_document_put(sh, store = store), class = "brassdb_document_type")
+    expect_error(brass_document_put(write_pdf(strrep("x", 5000)), max_bytes = 1000, store = store), class = "brassdb_document")
+    empty <- tempfile(fileext = ".txt"); file.create(empty)
+    expect_error(brass_document_put(empty, store = store), class = "brassdb_document")
+    expect_equal(brass_query("SELECT COUNT(*) AS n FROM brass_documents")$n, 2)
+
+    # soft delete keeps the file; purge removes it once unused
+    expect_true(brass_document_delete(d2$id, store = store))
+    expect_error(brass_document_get(d2$id, store = store), class = "brassdb_document_missing")
+    expect_true(file.exists(p))
+    brass_document_delete(d2$id, purge = TRUE, store = store)
+    expect_true(file.exists(p))                      # still used by the first document
+    brass_document_delete(d$id, purge = TRUE, store = store)
+    expect_false(file.exists(p))
+
+    # a damaged file is caught on read and by the reconciliation
+    d3 <- brass_document_put(write_pdf("lab result"), store = store)
+    p3 <- brass_document_get(d3$id, store = store)
+    writeBin(charToRaw("%PDF-tampered"), p3)
+    expect_error(brass_document_get(d3$id, store = store), class = "brassdb_document_corrupt")
+    r <- brass_document_reconcile(store = store)
+    expect_equal(r$corrupt, d3$id)
+    unlink(p3)
+    r <- brass_document_reconcile(store = store)
+    expect_equal(r$missing, d3$id)
+  })
+
+  test_that(paste0("[", engine, "] an upload killed between the file write and the commit leaves no document, and reconciliation cleans up"), {
+    skip_if_not_installed("callr")
+    cfg <- local_pool(engine)
+    store <- withr::local_tempdir()
+    brass_document_setup()
+    f <- write_pdf("killed upload")
+    flag <- tempfile()
+    child <- callr::r_bg(function(cfg, f, store, flag) {
+      library(BrassDB)
+      brass_pool(cfg)
+      options(brassdb.document_hook = function(stage, sha) {
+        if (stage == "before_commit") { writeLines(sha, flag); Sys.sleep(120) }
+      })
+      brass_document_put(f, store = store)
+    }, args = list(cfg = cfg, f = f, store = store, flag = flag))
+    withr::defer(if (child$is_alive()) child$kill())
+    t0 <- Sys.time()
+    while (!file.exists(flag) && child$is_alive() && difftime(Sys.time(), t0, units = "secs") < 60) Sys.sleep(0.1)
+    expect_true(file.exists(flag), info = paste(child$read_all_error(), collapse = "\n"))
+    sha <- readLines(flag)
+    child$kill()
+    child$wait(5000)
+    Sys.sleep(0.5)
+
+    # the row was never committed; the file is there with no document
+    expect_equal(brass_query("SELECT COUNT(*) AS n FROM brass_documents")$n, 0)
+    r <- brass_document_reconcile(store = store)
+    expect_equal(r$summary$orphans, 1)
+    expect_equal(basename(r$orphans), sha)
+    # a young orphan is left alone (it may be an upload in progress) ...
+    expect_equal(length(brass_document_reconcile(fix = TRUE, store = store)$removed), 0)
+    # ... an old one is removed
+    r <- brass_document_reconcile(fix = TRUE, grace_minutes = 0, store = store)
+    expect_equal(basename(r$removed), sha)
+    expect_equal(brass_document_reconcile(store = store)$summary$orphans, 0)
+
+    # the retry succeeds, and every stored document matches its hash
+    d <- brass_document_put(f, store = store)
+    expect_equal(d$sha256, sha)
+    r <- brass_document_reconcile(store = store)
+    expect_equal(unlist(r$summary[c("documents", "files", "orphans", "missing", "corrupt")]),
+                 c(documents = 1, files = 1, orphans = 0, missing = 0, corrupt = 0))
+  })
+}

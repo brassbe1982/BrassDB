@@ -1,3 +1,26 @@
+# BrassDB 0.5.0
+
+Phase 5: multi-clinic and documents.
+
+* Clinic scoping. `brass_config(clinic_id = )` (or `BRASSDB_CLINIC_ID`) sets
+  the clinic of every PostgreSQL connection; `brass_with_clinic()` changes it
+  for one transaction; `brass_clinic_id()`. `brass_clinic_scope()` (and
+  `brass_clinic_scope_sql()` for migrations) adds `clinic_id` and a row-level
+  security policy that fails closed: no clinic set, no rows.
+  `brass_clinic_status()`. Logins that own the tables bypass the policy, so
+  apps connect with a login that does not.
+* Document store. `brass_document_put()`, `brass_document_get()`,
+  `brass_document_info()`, `brass_document_delete()`: content-addressed
+  files named by SHA-256, type checked by content, size limit, metadata in
+  `brass_documents` (`brass_document_setup()`). `brass_document_reconcile()`
+  finds orphan, missing and damaged files. An upload killed between the file
+  move and the commit leaves no document.
+* Background jobs. `brass_job_submit()`, `brass_job_status()`,
+  `brass_job_result()`, `brass_job_cancel()`, `brass_job_worker()`,
+  `brass_job_recover()`, `brass_job_setup()`. Workers in separate processes
+  claim jobs with `FOR UPDATE SKIP LOCKED` on PostgreSQL.
+* New imports: `openssl` (SHA-256) and `jsonlite` (job payloads), both MIT.
+
 # BrassDB 0.4.1
 
 * On `sqlite_compat` pools, `CREATE INDEX IF NOT EXISTS` is skipped when the

@@ -82,6 +82,39 @@ sends every `brass_connect(path)` to its own PostgreSQL database copied from
 (`brass_drop_redirected()` cleans up). `options(brassdb.compat_error_log =
 file)` records each statement PostgreSQL refuses, with its rewritten SQL.
 
+## Clinics, documents and background jobs
+
+One database serves one customer; each site has a `clinic_id`.
+
+```r
+brass_pool(brass_config("postgres", dbname = "caims", user = "caims_app", clinic_id = 1))
+brass_clinic_scope(c("patients", "invoices"), existing = 1)   # once, as the table owner (a migration)
+brass_query("SELECT * FROM patients")                          # clinic 1's rows only
+brass_with_clinic(2, function() brass_query("SELECT * FROM patients"))
+```
+
+On PostgreSQL the scope is a row-level security policy, so it holds for every
+query the app sends, joins and aggregates included, and fails closed (no clinic
+set: no rows). The tables' owner bypasses it; the app must use another login.
+
+Files go to a content-addressed store, with metadata in `brass_documents`:
+
+```r
+options(brassdb.document_root = "/srv/caims/documents")
+d <- brass_document_put(input$file$datapath, original_name = input$file$name,
+                        category = "employee", owner_type = "employee", owner_id = emp_id)
+brass_document_get(d$id, dest = file)          # in a downloadHandler(); checks the hash
+brass_document_reconcile(fix = TRUE)           # nightly: orphans, missing and damaged files
+```
+
+Long work runs in a worker process instead of the Shiny session:
+
+```r
+id <- brass_job_submit("annual_report", list(year = 2026))     # in the app
+brass_job_worker(list(annual_report = function(p, job) build_report(p$year)))   # in the worker
+brass_job_status(id)$status; brass_job_result(id)
+```
+
 ## Repository layout
 
 | Path | What it holds |

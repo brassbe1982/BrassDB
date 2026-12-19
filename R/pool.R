@@ -127,6 +127,8 @@ apply_engine_defaults <- function(con, cfg) {
     } else if (cfg$schema != "public") {
       DBI::dbExecute(con, paste0("SET search_path = ", path))
     }
+    # clinic scoping (row-level security) reads this setting; '' = no clinic
+    set_clinic_setting(con, cfg$clinic_id)
   }
   invisible(con)
 }
