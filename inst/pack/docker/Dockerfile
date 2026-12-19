@@ -3,6 +3,11 @@ FROM rocker/r-ver:{{r_version}}
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libpq-dev libssl-dev libcurl4-openssl-dev libxml2-dev zlib1g-dev libuv1-dev postgresql-client curl \
     && rm -rf /var/lib/apt/lists/*
+# CRAN packages first: this layer is reused while their versions stay the same,
+# so a new app or BrassDB release does not compile duckdb or RPostgres again.
+COPY r-packages/src /tmp/r-packages/src
+COPY r-packages/install.R /tmp/r-packages/install.R
+RUN Rscript /tmp/r-packages/install.R /tmp/r-packages --cran-only && rm -rf /tmp/r-packages
 COPY r-packages /tmp/r-packages
 RUN Rscript /tmp/r-packages/install.R /tmp/r-packages && rm -rf /tmp/r-packages
 WORKDIR /srv/{{app}}

@@ -1,0 +1,9 @@
+step,result,seconds
+image build with duckdb (4 cores),ok,1050
+clean install,doctor 8 ok 0 fail,30
+live change seen across processes,ok,
+outbox event -> extract refresh,1 done,
+extract read from second app process,500 rows,
+rebuild when only BrassDB changed,all CRAN layers cached,7
+rolling upgrade 0.8.0 -> 0.8.1,doctor 9 ok 0 fail,54
+extracts kept after upgrade,500 rows,

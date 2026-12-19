@@ -84,13 +84,19 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   # R packages: a local source repository the install scripts read offline
   contrib <- file.path(pack, "r-packages", "src", "contrib")
   dir.create(contrib, recursive = TRUE)
-  # a local repository needs <Package>_<Version>.tar.gz names, whatever the file was called
-  local_names <- character()
+  # Your own packages (BrassDB, in-house ones) go in r-packages/local, apart
+  # from the CRAN ones, so a new release of them rebuilds a small image layer
+  # and never recompiles duckdb or RPostgres. Installed in the order given.
+  local_dir <- file.path(pack, "r-packages", "local")
+  dir.create(local_dir)
+  local_names <- local_files <- character()
   for (tb in local_packages) {
     d <- pack_tarball_desc(tb)
-    file.copy(tb, file.path(contrib, sprintf("%s_%s.tar.gz", d[["Package"]], d[["Version"]])))
-    local_names <- c(local_names, d[["Package"]])
+    f <- sprintf("%s_%s.tar.gz", d[["Package"]], d[["Version"]])
+    file.copy(tb, file.path(local_dir, f))
+    local_names <- c(local_names, d[["Package"]]); local_files <- c(local_files, f)
   }
+  writeLines(local_files, file.path(local_dir, "ORDER"))
   needed <- unique(c(packages %||% pack_detect_packages(app_dir), "shiny", "BrassDB"))
   cran <- setdiff(needed, c(local_names, pack_base_packages()))
   if (length(local_packages)) {
@@ -132,7 +138,7 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   listen <- if (tls) paste(http_port, "ssl") else as.character(http_port)
 
   files <- list.files(pack, recursive = TRUE, full.names = TRUE)
-  files <- files[!grepl(paste0("^", normalizePath(file.path(pack, "app")), "|/r-packages/src/"), normalizePath(files))]
+  files <- files[!grepl(paste0("^", normalizePath(file.path(pack, "app")), "|/r-packages/(src|local)/"), normalizePath(files))]
   for (f in files) {
     v <- if (grepl("nginx\\.conf$", f)) {
       if (grepl("/docker/", f)) nginx_vars(paste0(services, ":3838"), "80", "")
@@ -216,12 +222,13 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     sprintf("      BRASSDB_PG_USER: %s_app", app), "      BRASSDB_PG_PASSWORD: ${BRASS_APP_PASSWORD}",
     sprintf("      BRASSDB_PG_BACKUP_USER: %s_backup", app), "      BRASSDB_PG_BACKUP_PASSWORD: ${BRASS_BACKUP_PASSWORD}",
     sprintf("      BRASSDB_POOL_MAX: \"%s\"", v$pool_max), "      BRASSDB_DOCUMENT_ROOT: /documents",
+    "      BRASSDB_ANALYTICS_DIR: /analytics",
     sprintf("      BRASS_APP_PROCESSES: \"%s\"", v$processes),
     if (length(extra_env)) sprintf("      %s: \"%s\"", names(extra_env), extra_env))
   image <- sprintf("brass/%s:%s", app, v$version)
   app_service <- function(s) c(
     sprintf("  %s:", s), sprintf("    image: %s", image), "    restart: unless-stopped",
-    "    environment:", env_app, "    volumes:", "      - documents:/documents",
+    "    environment:", env_app, "    volumes:", "      - documents:/documents", "      - analytics:/analytics",
     "    depends_on:", "      db:", "        condition: service_healthy")
   c(sprintf("# %s %s: PostgreSQL, %d app processes, nginx, backups. Made by BrassDB::brass_pack().", app, v$version, length(services)),
     sprintf("name: %s", app), "services:",
@@ -235,7 +242,7 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     if (!is.null(worker)) c("  worker:", sprintf("    image: %s", image), "    restart: unless-stopped",
                             sprintf("    command: [\"Rscript\", \"app/%s\"]", worker),
                             "    environment:", sub("BRASSDB_POOL_MAX: .*", "BRASSDB_POOL_MAX: \"2\"", env_app),
-                            "    volumes:", "      - documents:/documents",
+                            "    volumes:", "      - documents:/documents", "      - analytics:/analytics",
                             "    depends_on:", "      db:", "        condition: service_healthy"),
     "  migrate:", sprintf("    image: %s", image), "    profiles: [\"tools\"]",
     "    command: [\"Rscript\", \"scripts/migrate.R\", \"app/migrations\"]",
@@ -245,7 +252,7 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     "  doctor:", sprintf("    image: %s", image), "    profiles: [\"tools\"]",
     "    command: [\"Rscript\", \"scripts/doctor.R\"]",
     "    environment:", env_app, "      BRASS_BACKUP_DIR: /backups",
-    "    volumes:", "      - documents:/documents", sprintf("      - /var/backups/%s:/backups:ro", app),
+    "    volumes:", "      - documents:/documents", "      - analytics:/analytics", sprintf("      - /var/backups/%s:/backups:ro", app),
     "  backup:", sprintf("    image: postgres:%s", v$pg_version), "    restart: unless-stopped",
     "    command: [\"/bin/sh\", \"/scripts/backup.sh\"]",
     "    environment:", "      BRASS_BACKUP_PASSWORD: ${BRASS_BACKUP_PASSWORD}",
@@ -255,7 +262,7 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     "    ports:", sprintf("      - \"%d:80\"", as.integer(http_port)),
     "    volumes:", sprintf("      - /opt/brass/%s/nginx.conf:/etc/nginx/conf.d/default.conf:ro", app),
     "    depends_on:", paste0("      - ", services),
-    "volumes:", "  pgdata:", "  wal:", "  documents:")
+    "volumes:", "  pgdata:", "  wal:", "  documents:", "  analytics:")
 }
 
 pack_readme <- function(v, budget, ports, worker, tls) {

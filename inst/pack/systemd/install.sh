@@ -17,7 +17,7 @@ dpkg -s r-base-dev libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev >/dev/nu
   echo "Missing build packages. Install: apt-get install -y r-base-dev libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev"; exit 1; }
 
 id -u {{app}} >/dev/null 2>&1 || useradd --system --home /srv/{{app}} --shell /usr/sbin/nologin {{app}}
-install -d -o {{app}} -g {{app}} /srv/{{app}}/releases /srv/{{app}}/library /var/backups/{{app}} {{document_root}}
+install -d -o {{app}} -g {{app}} /srv/{{app}}/releases /srv/{{app}}/library /var/backups/{{app}} {{document_root}} /srv/{{app}}/analytics
 install -d -m 750 -o root -g {{app}} /etc/{{app}}
 
 if [ ! -f /etc/{{app}}/{{app}}.env ]; then
@@ -36,6 +36,7 @@ BRASS_BACKUP_PASSWORD=$BACKUP
 BRASS_OWNER_PASSWORD=$OWNER
 BRASSDB_POOL_MAX={{pool_max}}
 BRASSDB_DOCUMENT_ROOT={{document_root}}
+BRASSDB_ANALYTICS_DIR=/srv/{{app}}/analytics
 BRASS_BACKUP_DIR=/var/backups/{{app}}
 BRASS_APP_PROCESSES={{processes}}
 {{extra_env}}

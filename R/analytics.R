@@ -28,7 +28,8 @@
 #' placeholders); DuckDB follows PostgreSQL's dialect closely.
 #'
 #' @param dir Folder of the Parquet extracts, shared by the app processes and
-#'   the worker that refreshes them.
+#'   the worker that refreshes them. Defaults to `BRASSDB_ANALYTICS_DIR`,
+#'   which packs made by [brass_pack()] set to a shared volume.
 #' @param tables Character vector of table names, or a named list whose
 #'   elements are `NULL` (full refresh) or `list(key = "id", updated =
 #'   "updated_at")` (incremental refresh).
@@ -46,7 +47,7 @@
 #'   brass_analytics("SELECT day, SUM(amount) AS total FROM sales GROUP BY day")
 #'   brass_close()
 #' }
-brass_analytics_setup <- function(dir, tables, threads = 2L, memory_limit = "1GB") {
+brass_analytics_setup <- function(dir = Sys.getenv("BRASSDB_ANALYTICS_DIR"), tables, threads = 2L, memory_limit = "1GB") {
   if (is.character(tables)) tables <- stats::setNames(rep(list(NULL), length(tables)), tables)
   if (!is.list(tables) || is.null(names(tables)) || any(!grepl("^[A-Za-z_][A-Za-z0-9_]*$", names(tables))))
     brass_abort("`tables` must name plain tables.", class = "brassdb_config")
@@ -55,6 +56,8 @@ brass_analytics_setup <- function(dir, tables, threads = 2L, memory_limit = "1GB
     if (!is.null(s) && (is.null(s$key) || is.null(s$updated)))
       brass_abort(sprintf("Table '%s': an incremental refresh needs both `key` and `updated`.", t), class = "brassdb_config")
   }
+  if (!is.character(dir) || length(dir) != 1L || !nzchar(dir))
+    brass_abort("Give `dir`, or set BRASSDB_ANALYTICS_DIR.", class = "brassdb_config")
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   .brass$analytics <- list(dir = normalizePath(dir), tables = tables, threads = as.integer(threads), memory_limit = memory_limit)
   analytics_close()

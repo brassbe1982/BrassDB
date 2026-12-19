@@ -8,7 +8,12 @@
 \alias{brass_analytics_handler}
 \title{Analytics on DuckDB, kept away from transactional work}
 \usage{
-brass_analytics_setup(dir, tables, threads = 2L, memory_limit = "1GB")
+brass_analytics_setup(
+  dir = Sys.getenv("BRASSDB_ANALYTICS_DIR"),
+  tables,
+  threads = 2L,
+  memory_limit = "1GB"
+)
 
 brass_analytics_refresh(
   only = NULL,
@@ -32,7 +37,8 @@ brass_analytics_handler(pool = "default")
 }
 \arguments{
 \item{dir}{Folder of the Parquet extracts, shared by the app processes and
-the worker that refreshes them.}
+the worker that refreshes them. Defaults to \code{BRASSDB_ANALYTICS_DIR},
+which packs made by \code{\link[=brass_pack]{brass_pack()}} set to a shared volume.}
 
 \item{tables}{Character vector of table names, or a named list whose
 elements are \code{NULL} (full refresh) or \code{list(key = "id", updated = "updated_at")} (incremental refresh).}

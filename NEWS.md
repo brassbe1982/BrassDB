@@ -21,6 +21,14 @@ Phase 8, part 2: live data and analytics.
   when extracts are missing. `brass_analytics_freshness()`,
   `brass_analytics_handler()` (refresh from an outbox event or job).
   DuckDB is a suggested package; nothing changes for apps that do not use it.
+* Packs: an app that calls `brass_analytics()` gets duckdb in its pack, and
+  every app process shares one extracts folder (`BRASSDB_ANALYTICS_DIR`, a
+  Docker volume or `/srv/<app>/analytics`). Your own packages now sit in
+  `r-packages/local/`, installed after the CRAN ones and, in Docker, in their
+  own image layer, so a new app or BrassDB release does not recompile duckdb
+  or RPostgres. duckdb compiles on every core.
+* `brass_doctor()` also checks the outbox (pending lag, dead letters) and the
+  analytics extracts (age).
 * New vignette "Live data and analytics".
 
 # BrassDB 0.7.0

@@ -1,8 +1,9 @@
 # Install the pack's R packages from its own source repository, offline.
-# Usage: Rscript install.R <r-packages folder> [library]
+# Usage: Rscript install.R <r-packages folder> [library] [--cran-only]
 args <- commandArgs(trailingOnly = TRUE)
-dir <- normalizePath(args[1])
-lib <- if (length(args) >= 2) args[2] else .libPaths()[1]
+dir <- normalizePath(args[!startsWith(args, "--")][1])
+pos <- args[!startsWith(args, "--")]
+lib <- if (length(pos) >= 2) pos[2] else .libPaths()[1]
 dir.create(lib, recursive = TRUE, showWarnings = FALSE)
 .libPaths(c(lib, .libPaths()))
 contrib <- file.path(dir, "src", "contrib")
@@ -14,9 +15,31 @@ inst <- utils::installed.packages(lib.loc = lib)
 have <- inst[, "Version"][rownames(avail)]
 need <- rownames(avail)[is.na(have) | have != avail[, "Version"]]
 if (length(need)) {
-  message("Installing ", length(need), " R packages into ", lib)
-  utils::install.packages(need, lib = lib, repos = paste0("file://", dir), type = "source",
-                          Ncpus = max(1L, parallel::detectCores() - 1L), quiet = TRUE)
+  repo <- paste0("file://", dir)
+  # Large C++ packages first, one at a time, each compiling on every core
+  # (a parallel install.packages() runs each package's make with one job).
+  big <- intersect(c("duckdb", "arrow"), need)
+  for (p in big) {
+    message("Compiling ", p, " on ", Sys.getenv("MAKEFLAGS"), " (the slow step)")
+    utils::install.packages(p, lib = lib, repos = repo, type = "source", Ncpus = 1L, quiet = TRUE)
+  }
+  rest <- setdiff(need, rownames(utils::installed.packages(lib.loc = lib)))
+  message("Installing ", length(rest), " R packages into ", lib)
+  if (length(rest)) utils::install.packages(rest, lib = lib, repos = repo, type = "source",
+                                            Ncpus = max(1L, parallel::detectCores() - 1L), quiet = TRUE)
+}
+# Your own packages, from r-packages/local, in the order the pack lists them.
+# `--cran-only` skips them (the Docker image installs them in a later layer).
+local_dir <- file.path(dir, "local")
+order <- file.path(local_dir, "ORDER")
+if (!"--cran-only" %in% args && file.exists(order)) for (f in readLines(order)) {
+  pkg <- sub("_.*$", "", f); ver <- sub("^[^_]+_(.*)\\.tar\\.gz$", "\\1", f)
+  now <- utils::installed.packages(lib.loc = lib)[, "Version"][pkg]
+  if (is.na(now) || now != ver) {
+    message("Installing ", pkg, " ", ver)
+    utils::install.packages(file.path(local_dir, f), lib = lib, repos = NULL, type = "source", quiet = TRUE)
+  }
+  if (!pkg %in% rownames(utils::installed.packages(lib.loc = lib))) stop(pkg, " did not install")
 }
 missing <- setdiff(rownames(avail), rownames(utils::installed.packages(lib.loc = lib)))
 if (length(missing)) stop("These packages did not install: ", paste(missing, collapse = ", "))
