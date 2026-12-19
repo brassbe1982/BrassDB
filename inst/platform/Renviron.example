@@ -1,0 +1,7 @@
+# Copy to .Renviron for a PostgreSQL run on your machine. Leave it out to use SQLite in data/.
+# BRASSDB_ENGINE=postgres
+# BRASSDB_PG_HOST=localhost
+# BRASSDB_PG_DB={{name}}
+# BRASSDB_PG_USER={{name}}_app
+# BRASSDB_PG_PASSWORD=
+# BRASSDB_CLINIC_ID=1
