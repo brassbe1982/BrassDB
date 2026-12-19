@@ -296,7 +296,8 @@ doc_types <- list(
   doc  = list(mime = "application/msword", ok = function(b) starts(b, ole_sig)),
   xls  = list(mime = "application/vnd.ms-excel", ok = function(b) starts(b, ole_sig)),
   txt  = list(mime = "text/plain", ok = is_text),
-  csv  = list(mime = "text/csv", ok = is_text)
+  csv  = list(mime = "text/csv", ok = is_text),
+  parquet = list(mime = "application/vnd.apache.parquet", ok = function(b) starts(b, charToRaw("PAR1")))
 )
 
 document_check_type <- function(file, ext, types) {
