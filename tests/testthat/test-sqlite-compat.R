@@ -144,3 +144,25 @@ test_that("a SQLite path can be redirected to its own PostgreSQL database", {
   dropped <- brass_drop_redirected(cfg)
   expect_true(any(grepl("^brass_t_", dropped)))
 })
+
+test_that("CREATE INDEX IF NOT EXISTS is skipped when the index exists, even for a login that does not own the table", {
+  sql <- brass_sqlite_sql("CREATE INDEX IF NOT EXISTS Idx_Out ON outbox(status, created_at)")
+  expect_match(sql, "^DO \\$brass_idx\\$ BEGIN IF to_regclass\\('\"idx_out\"'\\) IS NULL THEN EXECUTE 'CREATE INDEX IF NOT EXISTS Idx_Out ON outbox")
+  expect_match(brass_sqlite_sql("CREATE UNIQUE INDEX IF NOT EXISTS u ON t(a) WHERE b = 'x'"), "WHERE b = ''x'''; END IF", fixed = TRUE)
+  expect_identical(brass_sqlite_sql("CREATE INDEX i ON t(a)"), "CREATE INDEX i ON t(a)")
+
+  p <- compat_pool()
+  pg_admin("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'brassdb_test_nonowner') THEN CREATE ROLE brassdb_test_nonowner; END IF; END $$")
+  brass_with_connection(function(con) {
+    DBI::dbExecute(con, "CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT, created_at TEXT)")
+    DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_out ON outbox(status, created_at)")
+    DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_out ON outbox(status, created_at)")
+    expect_equal(DBI::dbGetQuery(con, "SELECT count(*)::int n FROM pg_indexes WHERE indexname = 'idx_out'")$n, 1L)
+    schema <- DBI::dbGetQuery(con, "SELECT current_schema() s")$s
+    DBI::dbExecute(con, sprintf("GRANT USAGE ON SCHEMA %s TO brassdb_test_nonowner", schema))
+    DBI::dbExecute(con, "SET ROLE brassdb_test_nonowner")
+    on.exit(DBI::dbExecute(con, "RESET ROLE"))
+    expect_silent(DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_out ON outbox(status, created_at)"))
+    expect_error(DBI::dbExecute(con, "CREATE INDEX IF NOT EXISTS idx_new ON outbox(id)"), "owner")
+  }, pool = p)
+})

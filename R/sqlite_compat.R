@@ -149,8 +149,26 @@ rewrite_sqlite_sql <- function(sql, con = NULL) {
   s <- gsub("(\\$\\d+)(\\s+IS\\s+(NOT\\s+)?NULL\\b)", "\\1::text\\2", s, perl = TRUE, ignore.case = TRUE)
 
   if (!is.null(conflict)) s <- append_clause(s, conflict)
-  unmask_sql(s, m)
+  out <- unmask_sql(s, m)
+  if (grepl("^CREATE\\s+(UNIQUE\\s+)?INDEX\\s+IF\\s+NOT\\s+EXISTS\\b", trimmed, ignore.case = TRUE))
+    out <- guard_create_index(out)
+  out
 }
+
+# PostgreSQL checks that the caller owns the table before it looks whether
+# the index of CREATE INDEX IF NOT EXISTS already exists, so an app login that
+# does not own the table fails even when there is nothing to do. Create the
+# index only when its name is free.
+guard_create_index <- function(sql) {
+  name <- sub("(?is)^\\s*CREATE\\s+(UNIQUE\\s+)?INDEX\\s+IF\\s+NOT\\s+EXISTS\\s+(\"[^\"]+\"|[^\\s(]+).*$", "\\2", sql, perl = TRUE)
+  if (identical(name, sql)) return(sql)
+  if (!grepl('^"', name)) name <- tolower(name)
+  name <- gsub('"', "", name, fixed = TRUE)
+  sprintf("DO $brass_idx$ BEGIN IF to_regclass(%s) IS NULL THEN EXECUTE %s; END IF; END $brass_idx$",
+          sql_string(paste0('"', gsub('"', '""', name, fixed = TRUE), '"')), sql_string(sql))
+}
+
+sql_string <- function(x) paste0("'", gsub("'", "''", x, fixed = TRUE), "'")
 
 # SQLite keeps the case of an unquoted alias (AS Montant); PostgreSQL folds it
 # to lower case. Quote such aliases, and the other references to them.

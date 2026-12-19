@@ -1,3 +1,11 @@
+# BrassDB 0.4.1
+
+* On `sqlite_compat` pools, `CREATE INDEX IF NOT EXISTS` is skipped when the
+  index already exists. PostgreSQL refuses that statement from a login that
+  does not own the table even when there is nothing to do, so an app running
+  with a restricted login (CAIMS's `caims_app`) failed at the messaging
+  outbox. A missing index still needs the owner, as it should.
+
 # BrassDB 0.4.0
 
 Phase 4: CAIMS on PostgreSQL.
