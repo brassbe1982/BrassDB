@@ -32,14 +32,20 @@ methods::setMethod("dbSendQuery", c("BrassCompatConnection", "character"), funct
   if (isTRUE(getOption("brassdb.trace_compat", FALSE)) && !identical(sql, statement))
     message("[brass_compat] ", gsub("\\s+", " ", statement), "\n   -> ", gsub("\\s+", " ", sql))
   log <- getOption("brassdb.compat_error_log")
-  if (is.null(log)) return(methods::callNextMethod(conn, sql, params = params, ...))
-  pq_send <- methods::getMethod("dbSendQuery", "PqConnection")
+  pq_send <- pq_send_query()
+  if (is.null(log)) return(pq_send(conn, sql, params = params, ...))
   tryCatch(pq_send(conn, sql, params = params, ...), error = function(e) {
     cat(sprintf("---\n%s\nSQL: %s\nERR: %s\n", format(Sys.time()), gsub("\\s+", " ", sql),
                 gsub("\\s+", " ", conditionMessage(e))), file = log, append = TRUE)
     stop(e)
   })
 })
+
+# RPostgres's own method, looked up once (callNextMethod() costs more than the query)
+pq_send_query <- function() {
+  if (is.null(.compat_sql_cache$.pq_send)) .compat_sql_cache$.pq_send <- methods::getMethod("dbSendQuery", "PqConnection")
+  .compat_sql_cache$.pq_send
+}
 
 compat_params <- function(params) {
   params <- if (is.list(params)) params else as.list(params)
@@ -88,6 +94,22 @@ compat_params <- function(params) {
 #' brass_sqlite_sql("INSERT OR IGNORE INTO roles (role_name) VALUES (?)")
 brass_sqlite_sql <- function(sql, con = NULL) {
   if (length(sql) != 1 || is.na(sql)) return(sql)
+  # apps send the same statements again and again: rewrite each text once
+  hit <- .compat_sql_cache[[sql]]
+  if (!is.null(hit)) return(hit)
+  out <- rewrite_sqlite_sql(sql, con)
+  # names are limited to 10,000 bytes; an upsert rewritten without a
+  # connection has no conflict key yet
+  if (nchar(sql, "bytes") > 9000L || (is.null(con) && grepl("^\\s*(INSERT\\s+OR\\s+REPLACE|REPLACE)\\b", sql, ignore.case = TRUE)))
+    return(out)
+  if (length(.compat_sql_cache) >= 5000L) rm(list = ls(.compat_sql_cache, all.names = TRUE), envir = .compat_sql_cache)
+  assign(sql, out, envir = .compat_sql_cache)
+  out
+}
+
+.compat_sql_cache <- new.env(parent = emptyenv(), hash = TRUE)
+
+rewrite_sqlite_sql <- function(sql, con = NULL) {
   m <- mask_sql(sql)
   s <- m$code
   trimmed <- trimws(s)
