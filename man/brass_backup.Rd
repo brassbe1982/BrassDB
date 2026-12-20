@@ -24,6 +24,9 @@ format, then lists the archive with \code{pg_restore --list} to prove it reads.
 }
 \details{
 A manifest (\verb{<file>.manifest}, DCF) is written beside the backup with the
-engine, time, size, SHA-256 and the row count of every table. \code{\link[=brass_restore]{brass_restore()}}
+engine, time, size, SHA-256 and the row count of every table. The counts
+describe the backup itself, also while the app is writing: on PostgreSQL
+they are read in the snapshot \code{pg_dump} exports from, on SQLite in the
+copy. \code{\link[=brass_restore]{brass_restore()}}
 checks it before touching live data.
 }

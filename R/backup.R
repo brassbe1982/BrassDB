@@ -6,7 +6,10 @@
 #' format, then lists the archive with `pg_restore --list` to prove it reads.
 #'
 #' A manifest (`<file>.manifest`, DCF) is written beside the backup with the
-#' engine, time, size, SHA-256 and the row count of every table. [brass_restore()]
+#' engine, time, size, SHA-256 and the row count of every table. The counts
+#' describe the backup itself, also while the app is writing: on PostgreSQL
+#' they are read in the snapshot `pg_dump` exports from, on SQLite in the
+#' copy. [brass_restore()]
 #' checks it before touching live data.
 #'
 #' @param file Destination file.
@@ -25,21 +28,36 @@ brass_backup <- function(file, pool = "default", pg_dump = Sys.which("pg_dump"))
       RSQLite::sqliteCopyDatabase(con, dest)
     }, pool = pool)
     check_sqlite_file(file)
+    # counted in the copy, so the manifest describes the backup itself and not
+    # the live database a moment later
+    counts <- sqlite_file_counts(file)
   } else {
-    out <- tryCatch(pg_run(ctx, pg_dump, c("--format=custom", "--no-owner", "--no-privileges", paste0("--file=", file)), as_backup = TRUE),
+    # One snapshot for the row counts and for pg_dump: on a database in use
+    # the manifest then matches the archive row for row.
+    cfg <- ctx$config
+    who <- if (!is.null(cfg$backup_user)) list(cfg$backup_user, cfg$backup_password) else list(cfg$user, cfg$password)
+    snap_con <- do.call(DBI::dbConnect, c(list(RPostgres::Postgres()), pg_args(cfg, who[[1]], who[[2]])))
+    on.exit(try(DBI::dbDisconnect(snap_con), silent = TRUE), add = TRUE)
+    if (cfg$schema != "public") DBI::dbExecute(snap_con, paste0("SET search_path = ", DBI::dbQuoteIdentifier(snap_con, cfg$schema)))
+    DBI::dbExecute(snap_con, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    snapshot <- DBI::dbGetQuery(snap_con, "SELECT pg_export_snapshot() AS s")$s
+    tabs <- DBI::dbGetQuery(snap_con, "SELECT tablename AS name FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename")$name
+    counts <- vapply(tabs, function(t) as.numeric(DBI::dbGetQuery(snap_con, sprintf("SELECT COUNT(*) AS n FROM %s", DBI::dbQuoteIdentifier(snap_con, t)))$n), 0)
+    out <- tryCatch(pg_run(ctx, pg_dump, c("--format=custom", "--no-owner", "--no-privileges", paste0("--snapshot=", snapshot), paste0("--file=", file)), as_backup = TRUE),
                     error = function(e) {
+                      unlink(file)
                       if (grepl("row-level security", conditionMessage(e), fixed = TRUE))
                         brass_abort(paste("pg_dump cannot read every row: tables have row-level security (clinic scoping).",
                                           "Back up with a login that bypasses it: set `backup_user` (BRASSDB_PG_BACKUP_USER) to a role with BYPASSRLS."),
                                     class = "brassdb_backup", parent = e)
                       stop(e)
                     })
+    try(DBI::dbExecute(snap_con, "COMMIT"), silent = TRUE)
     pg_list_archive(ctx, file)
   }
   manifest <- list(engine = ctx$engine, created = format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "UTC"),
                    bytes = file.size(file), sha256 = file_hash(file))
-  counts <- table_counts(ctx, as_backup = TRUE)
-  manifest$tables <- paste(names(counts), counts, sep = "=", collapse = ";")
+  manifest$tables <- paste(names(counts), format(counts, scientific = FALSE, trim = TRUE), sep = "=", collapse = ";")
   write.dcf(as.data.frame(manifest, stringsAsFactors = FALSE), paste0(file, ".manifest"))
   invisible(manifest)
 }
@@ -183,6 +201,13 @@ pg_args <- function(cfg, user, password) {
   if (!is.null(password)) a$password <- password
   extra <- cfg$extra[intersect(names(cfg$extra), c("sslmode", "options", "sslrootcert"))]
   c(a, extra)
+}
+
+sqlite_file_counts <- function(file) {
+  con <- DBI::dbConnect(RSQLite::SQLite(), file, flags = RSQLite::SQLITE_RO)
+  on.exit(DBI::dbDisconnect(con))
+  tabs <- DBI::dbGetQuery(con, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")$name
+  vapply(tabs, function(t) as.numeric(DBI::dbGetQuery(con, sprintf("SELECT COUNT(*) AS n FROM %s", DBI::dbQuoteIdentifier(con, t)))$n), 0)
 }
 
 manifest_counts <- function(x) {

@@ -1,3 +1,13 @@
+# BrassDB 0.9.1
+
+* `brass_backup()`: the row counts in the manifest now describe the backup
+  itself. On PostgreSQL they are read in the snapshot `pg_dump` exports from
+  (`pg_dump --snapshot`); on SQLite they are read in the copy. Before, they
+  were counted in the live database after the dump, so a backup taken while
+  the app was writing could be refused by `brass_restore()` with "Row counts
+  after restore differ from the backup manifest" although the archive was
+  sound. Found while building the restore drill of BrassDB.enterprise 0.2.0.
+
 # BrassDB 0.9.0
 
 Phase 8, part 3: the platform kit.
