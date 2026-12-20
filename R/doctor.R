@@ -154,7 +154,8 @@ brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL,
     s <- brass_runtime_status(app = app, pool = pool)
     alive <- if (nrow(s)) sum(s$alive & s$role == "app") else 0
     want <- app_processes %||% max(alive, 1)
-    add("processes", if (alive < want) "fail" else "ok",
+    # many more than expected: processes are starting and dying in a loop
+    add("processes", if (alive < want) "fail" else if (alive > 2 * want + 1) "warn" else "ok",
         sprintf("%d app processes sent a heartbeat in the last 90 s (%d expected; a restarted process shows twice until its old entry ages out)", alive, want))
   })
 

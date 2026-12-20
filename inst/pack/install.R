@@ -25,8 +25,11 @@ if (length(need)) {
   }
   rest <- setdiff(need, rownames(utils::installed.packages(lib.loc = lib)))
   message("Installing ", length(rest), " R packages into ", lib)
-  if (length(rest)) utils::install.packages(rest, lib = lib, repos = repo, type = "source",
-                                            Ncpus = max(1L, parallel::detectCores() - 1L), quiet = TRUE)
+  # A CRAN package that needs one of your own packages (shiny needs bslib, and
+  # the pack may carry a fork of bslib) cannot install yet: it is tried again
+  # after the local packages, below.
+  if (length(rest)) suppressWarnings(utils::install.packages(rest, lib = lib, repos = repo, type = "source",
+                                                             Ncpus = max(1L, parallel::detectCores() - 1L), quiet = TRUE))
 }
 # Your own packages, from r-packages/local, in the order the pack lists them.
 # `--cran-only` skips them (the Docker image installs them in a later layer).
@@ -41,6 +44,16 @@ if (!"--cran-only" %in% args && file.exists(order)) for (f in readLines(order)) 
   }
   if (!pkg %in% rownames(utils::installed.packages(lib.loc = lib))) stop(pkg, " did not install")
 }
+# CRAN packages that waited for a local package, then anything that depends on them
+cran_only <- "--cran-only" %in% args
+for (round in 1:3) {
+  missing <- setdiff(rownames(avail), rownames(utils::installed.packages(lib.loc = lib)))
+  if (!length(missing) || cran_only) break
+  message("Installing ", length(missing), " R packages that needed a local package: ", paste(missing, collapse = ", "))
+  utils::install.packages(missing, lib = lib, repos = paste0("file://", dir), type = "source",
+                          Ncpus = max(1L, parallel::detectCores() - 1L), quiet = TRUE)
+}
 missing <- setdiff(rownames(avail), rownames(utils::installed.packages(lib.loc = lib)))
-if (length(missing)) stop("These packages did not install: ", paste(missing, collapse = ", "))
+if (length(missing) && cran_only) message("Waiting for the local packages: ", paste(missing, collapse = ", "))
+if (length(missing) && !cran_only) stop("These packages did not install: ", paste(missing, collapse = ", "))
 message("R packages ready: ", nrow(avail))

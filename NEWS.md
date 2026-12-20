@@ -1,3 +1,34 @@
+# BrassDB 0.10.1
+
+Found by the first install rehearsals on Linux (Ubuntu 24.04 in WSL, native
+and Docker targets):
+
+* A pack that carries a fork of bslib could not install. shiny needs bslib,
+  and the pack installed the CRAN packages before the local ones, so shiny
+  failed and the install stopped. The pack's `install.R` now installs what
+  it can, then the local packages, then the CRAN packages that waited for
+  them.
+* A platform whose theme reads `_brand.yml` did not start on the server: the
+  'brand.yml' package, which bslib only suggests, was not in the pack.
+  `brass_pack()` adds it when the app has a brand file, and the kit's
+  `deploy/pack.R` lists it.
+* Native install: the worker service was enabled but not started until the
+  next boot. It is now started. The install waits for every app process to
+  answer and stops with that process's log when one does not; before, it
+  slept 20 seconds and went on. It takes a first backup, so
+  `brass_doctor()` no longer fails a fresh install for having none.
+* On a port other than 80 or 443 the app opened but stayed dead: nginx
+  passed the host name without its port, and Shiny refuses a live
+  connection whose origin differs from the host it sees. nginx now passes
+  the host as the browser sent it. The native upgrade also installs the new
+  pack's nginx configuration, which it did not do before.
+* Docker target: the install waits for every app process to be healthy
+  before the final check (on a slow server the check ran too early and
+  failed); upgrade and rollback move the worker to the release's image,
+  which stayed on the old one; the worker no longer shows as unhealthy.
+* `brass_doctor()` warns when many more processes sent a heartbeat than
+  expected: processes that start and die in a loop.
+
 # BrassDB 0.10.0
 
 The platform kit follows the BRASS engineering standard, BrassDB's own

@@ -69,11 +69,22 @@ cp systemd/backup.timer /etc/systemd/system/{{app}}-backup.timer
 systemctl daemon-reload
 systemctl enable --now {{app}}.target {{app}}-backup.timer
 systemctl restart {{unit_list}}
+{{worker_start}}
 
 cp systemd/nginx.conf /etc/nginx/sites-available/{{app}}.conf
 ln -sfn /etc/nginx/sites-available/{{app}}.conf /etc/nginx/sites-enabled/{{app}}.conf
 nginx -t && systemctl reload nginx
 
-echo "Waiting for the app processes..."; sleep 20
+echo "Waiting for the app processes..."
+for port in {{ports}}; do
+  for i in $(seq 1 40); do curl -fsS "http://127.0.0.1:$port/" >/dev/null 2>&1 && break; sleep 3; done
+  curl -fsS "http://127.0.0.1:$port/" >/dev/null || {
+    echo "The app process on port $port does not answer. Its log: journalctl -u {{app}}@$port.service -n 50"
+    journalctl -u {{app}}@$port.service -n 15 --no-pager || true
+    exit 1; }
+  echo "process $port: up"
+done
+# a first backup now, so the server is never without one until 02:00
+systemctl start {{app}}-backup.service
 ( cd "$REL" && R_LIBS_SITE=/srv/{{app}}/library Rscript scripts/doctor.R )
 echo "{{app}} $VERSION is installed."

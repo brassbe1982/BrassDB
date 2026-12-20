@@ -105,7 +105,9 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
     local_names <- c(local_names, d[["Package"]]); local_files <- c(local_files, f)
   }
   pack_write_lines(local_files, file.path(local_dir, "ORDER"))
-  needed <- unique(c(packages %||% pack_detect_packages(app_dir), "shiny", "BrassDB"))
+  needed <- unique(c(packages %||% pack_detect_packages(app_dir), "shiny", "BrassDB",
+                     # a theme read from a brand file needs this package at run time; bslib only suggests it
+                     if (length(list.files(app_dir, "^_brand\\.ya?ml$", recursive = TRUE))) "brand.yml"))
   pack_check_frontier(app_dir, needed, local_names, pack)
   cran <- setdiff(needed, c(local_names, pack_base_packages()))
   if (length(local_packages)) {
@@ -138,7 +140,10 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
     app_services = paste(services, collapse = " "),
     worker_script = if (is.null(worker)) "" else file.path("app", worker),
     worker_install = if (is.null(worker)) "" else
-      sprintf("cp systemd/worker.service /etc/systemd/system/%s-worker.service\nsystemctl enable %s-worker.service", app, app),
+      sprintf("cp systemd/worker.service /etc/systemd/system/%s-worker.service", app),
+    # the worker runs the release's code too: move it to this pack's image
+    worker_up = if (is.null(worker)) "" else "$C up -d --no-deps worker",
+    worker_start = if (is.null(worker)) "" else sprintf("systemctl enable %s-worker.service\nsystemctl restart %s-worker.service", app, app),
     worker_restart = if (is.null(worker)) "" else sprintf("systemctl restart %s-worker.service", app),
     extra_env = paste(sprintf("%s=%s", names(extra_env), extra_env), collapse = "\n")
   )
@@ -341,6 +346,7 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     unlist(lapply(services, app_service)),
     if (!is.null(worker)) c("  worker:", sprintf("    image: %s", image), "    restart: unless-stopped",
                             sprintf("    command: [\"Rscript\", \"app/%s\"]", worker),
+                            "    healthcheck:", "      disable: true",   # the image's check asks the app's port, which a worker does not serve
                             "    environment:", sub("BRASSDB_POOL_MAX: .*", "BRASSDB_POOL_MAX: \"2\"", env_app),
                             "    volumes:", "      - documents:/documents", "      - analytics:/analytics",
                             "    depends_on:", "      db:", "        condition: service_healthy"),

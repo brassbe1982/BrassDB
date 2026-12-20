@@ -33,6 +33,13 @@ test_that("brass_pack writes a complete pack without data or secrets", {
   # packages found by scanning the app
   cran <- readLines(file.path(pack, "r-packages", "cran.txt"))
   expect_true(all(c("shiny", "bslib", "DT", "BrassDB") %in% cran) || all(c("shiny", "bslib", "DT") %in% cran))
+  # the worker follows the release on upgrade and rollback, and has no web health check
+  for (f in c("upgrade.sh", "rollback.sh")) expect_true(any(grepl("up -d --no-deps worker", readLines(file.path(pack, "docker", f)), fixed = TRUE)), info = f)
+  cmp <- readLines(file.path(pack, "docker", "compose.yaml"))
+  expect_true(any(grepl("disable: true", cmp[seq(grep("^  worker:", cmp), length(cmp))], fixed = TRUE)))
+  inst <- readLines(file.path(pack, "systemd", "install.sh"))
+  expect_true(any(grepl("systemctl restart demo-worker.service", inst, fixed = TRUE)))
+  expect_true(any(grepl("systemctl start demo-backup.service", inst, fixed = TRUE)))
   # three processes in compose, nginx and systemd
   compose <- readLines(file.path(pack, "docker", "compose.yaml"))
   expect_equal(sum(grepl("^  app[0-9]+:$", compose)), 3L)
@@ -147,7 +154,7 @@ test_that("nginx caches versioned static files and never per-session files", {
     expect_true(any(grepl("max-age=3600", ng, fixed = TRUE)))
     expect_false(any(grepl("Secure", ng)))                       # no TLS given: a Secure cookie would never be sent
     # every location passes the host and the client address on
-    expect_equal(sum(grepl("proxy_set_header Host", ng, fixed = TRUE)), sum(grepl("^\\s*location ", ng)))
+    expect_equal(sum(grepl("proxy_set_header Host $http_host;", ng, fixed = TRUE)), sum(grepl("^\\s*location ", ng)))   # with its port
     # the patterns pick the right addresses
     rx <- function(i) sub("^\\s*location ~ \"(.*)\" \\{$", "\\1", grep("location ~ ", ng, value = TRUE, fixed = TRUE)[i])
     hashed <- rx(1); versioned <- rx(2)

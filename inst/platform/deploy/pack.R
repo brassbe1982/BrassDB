@@ -15,5 +15,5 @@ if (!any(grepl("^BrassDB_", basename(local)))) stop("Give the BrassDB tarball: R
 if (file.exists("precompile.R") && !length(list.files("bslib-precompiled"))) stop("Run `Rscript precompile.R` first: the pack ships the compiled stylesheet.")
 pack <- brass_pack(".", app = "{{name}}", version = version, out_dir = "..",
                    processes = {{processes}}, worker = "worker.R", local_packages = local,{{clinic_env}}
-                   packages = c("shiny", "bslib", "BrassDB", "duckdb", "writexl"))
+                   packages = c("shiny", "bslib", "brand.yml", "BrassDB", "duckdb", "writexl"))
 message("Pack ready: ", pack)

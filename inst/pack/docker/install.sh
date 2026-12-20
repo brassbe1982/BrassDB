@@ -23,6 +23,14 @@ sleep 3
 docker compose -f docker/compose.yaml --env-file docker/.env run --rm migrate
 docker compose -f docker/compose.yaml --env-file docker/.env up -d
 echo "Waiting for the app processes..."
-sleep 20
+C="docker compose -f docker/compose.yaml --env-file docker/.env"
+for s in {{app_services}}; do
+  for i in $(seq 1 60); do
+    st=$(docker inspect -f '{{.State.Health.Status}}' "$($C ps -q "$s")" 2>/dev/null || echo starting)
+    [ "$st" = healthy ] && break; sleep 3
+  done
+  [ "$st" = healthy ] || { echo "$s did not become healthy. Its log: $C logs --tail 50 $s"; $C logs --tail 15 "$s" || true; exit 1; }
+  echo "$s: up"
+done
 docker compose -f docker/compose.yaml --env-file docker/.env run --rm doctor
 echo "{{app}} {{version}} is running on port {{http_port}}."

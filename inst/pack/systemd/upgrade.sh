@@ -22,4 +22,6 @@ for port in {{ports}}; do
   echo "process $port: up"
 done
 {{worker_restart}}
+cp systemd/nginx.conf /etc/nginx/sites-available/{{app}}.conf
+nginx -t && systemctl reload nginx
 ( cd "$REL" && R_LIBS_SITE=/srv/{{app}}/library Rscript scripts/doctor.R )

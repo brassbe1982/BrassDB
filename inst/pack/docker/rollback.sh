@@ -17,4 +17,5 @@ for s in {{app_services}}; do
 done
 cp docker/nginx.conf /opt/brass/{{app}}/nginx.conf
 $C exec -T nginx nginx -s reload
+{{worker_up}}
 echo "Back on {{version}}"
