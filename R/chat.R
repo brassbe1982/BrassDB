@@ -112,6 +112,7 @@ brass_chat <- function(tables, pool = "default", engine = c("auto", "database", 
   spec$dict <- dict
   instr <- c(
     if (!is.null(language)) chat_language_instruction(language),
+    chat_date_instruction(spec$engine),
     if (isTRUE(privacy)) paste(
       "Privacy: you never see the rows of these tables, only their structure. Do not ask the user to paste data.",
       "Answer every question with the querychat_update_dashboard tool; the user sees its result on screen.",
@@ -781,6 +782,16 @@ chat_dict_file <- function(given, dict) {
   if (is.null(dict$name)) dict$name <- "data"
   yaml::write_yaml(dict, f)
   f
+}
+
+# Models do not know today's date: they guessed "2023-04" for "this month".
+chat_date_instruction <- function(engine) {
+  today <- switch(engine, sqlite = "date('now')", "CURRENT_DATE")
+  month <- switch(engine, sqlite = "strftime('%Y-%m', 'now')", postgres = "to_char(CURRENT_DATE, 'YYYY-MM')",
+                  "strftime(current_date, '%Y-%m')")
+  paste0("Dates: never guess the year or the month. For today, this month or this year use the database's own date, ",
+         today, " (this month as text 'YYYY-MM': ", month, "). Date columns stored as text are 'YYYY-MM-DD'. ",
+         "When this assistant was started the date was ", format(Sys.Date()), ".")
 }
 
 chat_need <- function() {

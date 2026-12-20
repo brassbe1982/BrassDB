@@ -1,3 +1,11 @@
+# BrassDB 0.11.2
+
+* The assistant tells the model how to get today's date from the database
+  (`date('now')` on SQLite, `CURRENT_DATE` on PostgreSQL and DuckDB) and
+  the date it was started. On the owner's PC the local model answered
+  "Total des recettes par service ce mois-ci" with the right summary but
+  for April 2023, a guessed month, so the table was empty.
+
 # BrassDB 0.11.1
 
 Found by the first install on the owner's Windows PC:

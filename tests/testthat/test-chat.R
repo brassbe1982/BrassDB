@@ -195,6 +195,12 @@ for (engine in test_engines()) {
   })
 }
 
+test_that("the model is told how to find today's date", {
+  expect_match(BrassDB:::chat_date_instruction("sqlite"), "date\\('now'\\)")
+  expect_match(BrassDB:::chat_date_instruction("postgres"), "CURRENT_DATE")
+  expect_match(BrassDB:::chat_date_instruction("duckdb"), format(Sys.Date()), fixed = TRUE)
+})
+
 test_that("tools follow the privacy setting", {
   expect_equal(BrassDB:::chat_tools(NULL, TRUE), "update")
   expect_error(BrassDB:::chat_tools(c("update", "query"), TRUE), class = "brassdb_config")
