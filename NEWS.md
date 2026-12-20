@@ -1,3 +1,14 @@
+# BrassDB 0.9.2
+
+* `brass_pack()` works on Windows. It stopped with "Invalid back reference"
+  because a Windows path was used as a regular expression.
+* Every file of a pack is written with LF line endings, also when the pack is
+  built on Windows. Before, the shell scripts of such a pack had CRLF endings
+  and a Linux server refused to run them. `.gitattributes` keeps the template
+  scripts LF on checkout.
+* `PACK.md` says to run `chmod +x docker/*.sh systemd/*.sh` on the server for
+  a pack built or copied on Windows, which keeps no executable bit.
+
 # BrassDB 0.9.1
 
 * `brass_backup()`: the row counts in the manifest now describe the backup

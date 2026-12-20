@@ -96,14 +96,14 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
     file.copy(tb, file.path(local_dir, f))
     local_names <- c(local_names, d[["Package"]]); local_files <- c(local_files, f)
   }
-  writeLines(local_files, file.path(local_dir, "ORDER"))
+  pack_write_lines(local_files, file.path(local_dir, "ORDER"))
   needed <- unique(c(packages %||% pack_detect_packages(app_dir), "shiny", "BrassDB"))
   cran <- setdiff(needed, c(local_names, pack_base_packages()))
   if (length(local_packages)) {
     # dependencies of the local tarballs come from CRAN too
     for (tb in local_packages) cran <- union(cran, setdiff(pack_tarball_deps(tb), c(local_names, pack_base_packages())))
   }
-  writeLines(sort(cran), file.path(pack, "r-packages", "cran.txt"))
+  pack_write_lines(sort(cran), file.path(pack, "r-packages", "cran.txt"))
   if (isTRUE(download) && length(cran)) {
     db <- utils::available.packages(repos = repos, type = "source")
     deps <- tools::package_dependencies(cran, db = db, which = c("Depends", "Imports", "LinkingTo"), recursive = TRUE)
@@ -138,7 +138,10 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   listen <- if (tls) paste(http_port, "ssl") else as.character(http_port)
 
   files <- list.files(pack, recursive = TRUE, full.names = TRUE)
-  files <- files[!grepl(paste0("^", normalizePath(file.path(pack, "app")), "|/r-packages/(src|local)/"), normalizePath(files))]
+  # compare paths as text with forward slashes: a Windows path is not a valid regular expression
+  files_norm <- normalizePath(files, winslash = "/")
+  app_root <- paste0(normalizePath(file.path(pack, "app"), winslash = "/"), "/")
+  files <- files[!(startsWith(files_norm, app_root) | grepl("/r-packages/(src|local)/", files_norm))]
   for (f in files) {
     v <- if (grepl("nginx\\.conf$", f)) {
       if (grepl("/docker/", f)) nginx_vars(paste0(services, ":3838"), "80", "")
@@ -147,23 +150,34 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
     pack_render(f, v)
   }
   if (is.null(worker)) unlink(file.path(pack, "systemd", "worker.service"))
-  writeLines(pack_compose(vars, services, worker, max_connections, http_port, extra_env), file.path(pack, "docker", "compose.yaml"))
+  pack_write_lines(pack_compose(vars, services, worker, max_connections, http_port, extra_env), file.path(pack, "docker", "compose.yaml"))
+  dcf <- base::file(file.path(pack, "pack.dcf"), open = "wb")   # LF on every platform
   write.dcf(data.frame(App = app, Version = version, Processes = processes, PoolMaxPerProcess = pool_max,
                        MaxConnections = max_connections, Budget = budget$summary,
                        BrassDB = as.character(utils::packageVersion("BrassDB")),
                        Built = format(Sys.time(), "%Y-%m-%d %H:%M UTC", tz = "UTC"),
                        AppFiles = length(copied), RPackages = length(list.files(contrib, "\\.tar\\.gz$"))),
-            file.path(pack, "pack.dcf"))
-  writeLines(pack_readme(vars, budget, ports, worker, tls), file.path(pack, "PACK.md"))
+            dcf)
+  close(dcf)
+  pack_write_lines(pack_readme(vars, budget, ports, worker, tls), file.path(pack, "PACK.md"))
   sh <- list.files(pack, "\\.sh$", recursive = TRUE, full.names = TRUE)
   Sys.chmod(sh, "0755")
   invisible(pack)
 }
 
 pack_render <- function(file, vars) {
-  txt <- readLines(file, warn = FALSE)
+  txt <- sub("\\r$", "", readLines(file, warn = FALSE))
   for (k in names(vars)) txt <- gsub(paste0("{{", k, "}}"), as.character(vars[[k]]), txt, fixed = TRUE)
-  writeLines(txt, file)
+  pack_write_lines(txt, file)
+}
+
+# Pack files run on Linux: always write LF line endings, also when the pack is
+# built on Windows, where writeLines() to a path writes CRLF and bash then
+# refuses the scripts.
+pack_write_lines <- function(txt, file) {
+  con <- base::file(file, open = "wb")
+  on.exit(close(con))
+  writeLines(txt, con, sep = "\n", useBytes = TRUE)
 }
 
 pack_copy_app <- function(from, to) {
@@ -275,6 +289,7 @@ pack_readme <- function(v, budget, ports, worker, tls) {
     "2. Copy this whole folder to the server (USB disk is fine).",
     "3. On the server: `sudo ./docker/install.sh`. It loads the images, generates passwords in `docker/.env`, creates the logins, runs migrations, starts everything and runs the doctor.",
     sprintf("4. Open http://<server>:%s/.", v$http_port), "",
+    "A pack built or copied on Windows has no executable bit on its scripts: on the server run `chmod +x docker/*.sh systemd/*.sh` once before the steps here.", "",
     "Upgrade: copy the new pack beside the old one and run `sudo ./docker/upgrade.sh <old pack folder>` from the new one: backup, migrations, then one app process at a time; the database and nginx keep running.",
     "Rollback: from the old pack, `sudo ./docker/rollback.sh <new pack folder>`.", "",
     "## Install natively on Ubuntu 24.04", "",

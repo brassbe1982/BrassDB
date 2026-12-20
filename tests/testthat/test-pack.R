@@ -45,7 +45,8 @@ test_that("brass_pack writes a complete pack without data or secrets", {
   meta <- read.dcf(file.path(pack, "pack.dcf"))
   expect_equal(meta[, "Processes"], c(Processes = "3"))
   expect_true(file.exists(file.path(pack, "PACK.md")))
-  expect_true(file.access(file.path(pack, "docker", "install.sh"), 1) == 0)
+  # Windows keeps no executable bit: PACK.md says to chmod the scripts on the server
+  if (.Platform$OS.type != "windows") expect_true(file.access(file.path(pack, "docker", "install.sh"), 1) == 0)
   # the docker upgrade script keeps Docker's own template syntax
   expect_true(any(grepl("{{.State.Health.Status}}", readLines(file.path(pack, "docker", "upgrade.sh")), fixed = TRUE)))
 })
@@ -96,4 +97,27 @@ test_that("apps that use brass_analytics() get duckdb in their pack", {
   expect_true("duckdb" %in% BrassDB:::pack_detect_packages(d))
   writeLines("library(shiny)", file.path(d, "app.R"))
   expect_false("duckdb" %in% BrassDB:::pack_detect_packages(d))
+})
+
+test_that("pack files have LF line endings on every platform", {
+  app <- make_app()
+  out <- withr::local_tempdir()
+  pack <- brass_pack(app, out, app = "demo", version = "4", download = FALSE, worker = "tools/worker.R")
+  files <- list.files(pack, recursive = TRUE, full.names = TRUE)
+  files <- files[!grepl("/app/|\\.tar\\.gz$", files)]
+  has_cr <- vapply(files, function(f) any(readBin(f, "raw", file.size(f)) == as.raw(13L)), logical(1))
+  expect_identical(unname(files[has_cr]), character())
+  expect_true(any(grepl("install\\.sh$", files)))
+})
+
+test_that("brass_pack works when the output path holds regular expression characters", {
+  app <- make_app()
+  out <- file.path(withr::local_tempdir(), "rel (1)+[x]")
+  dir.create(out)
+  pack <- brass_pack(app, out, app = "demo", version = "5", download = FALSE)
+  expect_true(file.exists(file.path(pack, "PACK.md")))
+  # the app's own files are copied as they are, never rendered as templates
+  writeLines("x <- '{{app}}'", file.path(app, "keep.R"))
+  pack2 <- brass_pack(app, out, app = "demo", version = "6", download = FALSE)
+  expect_identical(readLines(file.path(pack2, "app", "keep.R")), "x <- '{{app}}'")
 })
