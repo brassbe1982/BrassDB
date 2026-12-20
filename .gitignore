@@ -13,3 +13,5 @@ renv/staging/
 config/secrets*
 docs/
 inst/doc
+# git bundles kept beside the sources for delivery
+*.bundle

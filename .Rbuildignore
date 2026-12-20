@@ -16,3 +16,4 @@
 ^doc$
 ^Meta$
 ^\.gitattributes$
+^.*\.bundle$
