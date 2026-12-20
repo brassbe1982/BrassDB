@@ -1,6 +1,6 @@
 Package: BrassDB
 Title: Governed Database Access Layer for Enterprise 'shiny' Applications
-Version: 0.11.0
+Version: 0.11.1
 Authors@R: c(
     person("Ibrahim", "Niankara", role = c("aut", "cre"),
            email = "Ibrahim.niankara@aau.ac.ae"),
@@ -45,6 +45,7 @@ Suggests:
     querychat (>= 0.4.2),
     R6,
     rmarkdown,
+    S7 (>= 1.0.0),
     shiny,
     testthat (>= 3.0.0),
     withr,

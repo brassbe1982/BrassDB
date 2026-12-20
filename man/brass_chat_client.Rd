@@ -24,19 +24,21 @@ credential it needs.
 \description{
 Every platform names its model once, in its configuration, and
 \code{\link[=brass_chat]{brass_chat()}} uses it. The default is Posit AI's free trial
-(\code{ellmer::chat_posit()}), which needs no payment: the first use opens a
-browser to sign in with a Posit account and the token is then cached.
+(\code{ellmer::chat_posit()}): the first use opens a browser to sign in with a
+Posit account and the token is then cached. The free trial is once per
+account; after it Posit answers "402 Payment Required" until the account
+has a Pro plan, and a paid provider or a local model is the alternative.
 Paid providers and local models are a setting away; see
 \code{brass_chat_providers()}.
 }
 \details{
 The setting is read, in order, from \code{client}, the option
 \code{brassdb.chat_client} and the variable \code{BRASSDB_CHAT_CLIENT}
-(for example \code{BRASSDB_CHAT_CLIENT=anthropic/claude-sonnet-4-5} in the
+(for example \code{BRASSDB_CHAT_CLIENT=anthropic/claude-sonnet-5-5} in the
 platform's \code{.Renviron}).
 }
 \examples{
 brass_chat_client()
-brass_chat_client("anthropic/claude-sonnet-4-5")
+brass_chat_client("anthropic/claude-sonnet-5-5")
 brass_chat_providers()
 }

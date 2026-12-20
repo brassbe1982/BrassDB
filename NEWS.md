@@ -1,3 +1,16 @@
+# BrassDB 0.11.1
+
+Found by the first install on the owner's Windows PC:
+
+* The assistant needs S7 1.0.0 or later: shinychat 0.5 does not load with
+  S7 0.2 ("Can't find property <S7_generic>@dispatch_args"). S7 is now a
+  suggested package with that minimum, `brass_chat()` says so plainly, and
+  `brass_pack()` ships S7 with an app that has the assistant.
+* `brass_chat_providers()` no longer names model versions, which age: the
+  paid providers are given as `"anthropic"`, `"openai"`, `"google_gemini"`
+  (ellmer picks each provider's current default model); `"provider/model"`
+  still pins one. The Posit AI free trial is once per account, then paid.
+
 # BrassDB 0.11.0
 
 The assistant: questions asked in plain language, answered with governed SQL.

@@ -122,7 +122,7 @@ test_that("apps that use brass_chat() get querychat, and ggsql for charts", {
   d <- withr::local_tempdir()
   writeLines(c("library(shiny)", "qc <- brass_chat('visits')"), file.path(d, "app.R"))
   p <- BrassDB:::pack_detect_packages(d)
-  expect_true(all(c("querychat", "yaml") %in% p))
+  expect_true(all(c("querychat", "yaml", "S7") %in% p))
   expect_false("ggsql" %in% p)
   writeLines(c("qc <- brass_chat('visits', privacy = FALSE, tools = c('update', 'visualize'))"), file.path(d, "app.R"))
   expect_true("ggsql" %in% BrassDB:::pack_detect_packages(d))

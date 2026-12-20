@@ -298,7 +298,7 @@ pack_detect_packages <- function(dir) {
   extra <- if (any(grepl("brass_analytics", txt, fixed = TRUE))) "duckdb" else character()
   # the assistant: querychat (with ellmer, shinychat) and, for inline charts, ggsql
   if (any(grepl("brass_chat", txt, fixed = TRUE))) {
-    extra <- c(extra, "querychat", "yaml")
+    extra <- c(extra, "querychat", "yaml", "S7")
     if (any(grepl("visualize", txt, fixed = TRUE))) extra <- c(extra, "ggsql")
   }
   sort(unique(setdiff(c(a, b, extra), c(pack_base_packages(), ""))))

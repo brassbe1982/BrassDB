@@ -124,7 +124,7 @@ brass_chat_providers()[, c("setting", "cost", "data_leaves_site", "credential")]
 
 ```sh
 # .Renviron of the platform
-BRASSDB_CHAT_CLIENT=anthropic/claude-sonnet-4-5
+BRASSDB_CHAT_CLIENT=anthropic/claude-sonnet-5-5
 ANTHROPIC_API_KEY=...
 ```
 

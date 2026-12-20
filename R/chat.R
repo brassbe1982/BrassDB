@@ -178,14 +178,16 @@ brass_chat_ui <- function(qc, type = c("sidebar", "ui", "page"), allow_attachmen
 #'
 #' Every platform names its model once, in its configuration, and
 #' [brass_chat()] uses it. The default is Posit AI's free trial
-#' (`ellmer::chat_posit()`), which needs no payment: the first use opens a
-#' browser to sign in with a Posit account and the token is then cached.
+#' (`ellmer::chat_posit()`): the first use opens a browser to sign in with a
+#' Posit account and the token is then cached. The free trial is once per
+#' account; after it Posit answers "402 Payment Required" until the account
+#' has a Pro plan, and a paid provider or a local model is the alternative.
 #' Paid providers and local models are a setting away; see
 #' `brass_chat_providers()`.
 #'
 #' The setting is read, in order, from `client`, the option
 #' `brassdb.chat_client` and the variable `BRASSDB_CHAT_CLIENT`
-#' (for example `BRASSDB_CHAT_CLIENT=anthropic/claude-sonnet-4-5` in the
+#' (for example `BRASSDB_CHAT_CLIENT=anthropic/claude-sonnet-5-5` in the
 #' platform's `.Renviron`).
 #'
 #' @param client `"posit"`, a `"provider/model"` string, or an 'ellmer' chat
@@ -195,12 +197,12 @@ brass_chat_ui <- function(qc, type = c("sidebar", "ui", "page"), allow_attachmen
 #' @export
 #' @examples
 #' brass_chat_client()
-#' brass_chat_client("anthropic/claude-sonnet-4-5")
+#' brass_chat_client("anthropic/claude-sonnet-5-5")
 #' brass_chat_providers()
 brass_chat_client <- function(client = NULL) {
   client <- client %||% getOption("brassdb.chat_client") %||% Sys.getenv("BRASSDB_CHAT_CLIENT", "")
   if (inherits(client, "Chat") || inherits(client, "R6")) return(client)
-  if (!is.character(client) || length(client) != 1L) brass_abort("`client` must be a string such as \"posit\" or \"anthropic/claude-sonnet-4-5\", or an ellmer chat object.", class = "brassdb_config")
+  if (!is.character(client) || length(client) != 1L) brass_abort("`client` must be a string such as \"posit\" or \"anthropic/claude-sonnet-5-5\", or an ellmer chat object.", class = "brassdb_config")
   if (!nzchar(client)) client <- "posit"
   client
 }
@@ -212,14 +214,14 @@ brass_chat_client <- function(client = NULL) {
 #' @export
 brass_chat_providers <- function() {
   data.frame(
-    setting = c("posit", "anthropic/claude-sonnet-4-5", "openai/gpt-4.1", "openai/gpt-4.1-mini",
-                "google_gemini/gemini-3.0-pro", "azure_openai/<deployment>", "aws_bedrock/<model>", "ollama/<model>"),
-    provider = c("Posit AI (free trial)", "Anthropic", "OpenAI", "OpenAI", "Google Gemini",
+    setting = c("posit", "anthropic", "openai", "google_gemini",
+                "azure_openai/<deployment>", "aws_bedrock/<model>", "ollama/<model>"),
+    provider = c("Posit AI (free trial, then Posit Pro)", "Anthropic", "OpenAI", "Google Gemini",
                  "Azure OpenAI (private instance)", "AWS Bedrock (private instance)", "Ollama (local model)"),
-    cost = c("free trial", "paid", "paid", "paid", "paid", "paid", "paid", "free (own hardware)"),
-    data_leaves_site = c(TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE),
+    cost = c("free trial once per account, then paid", "paid", "paid", "paid", "paid", "paid", "free (own hardware)"),
+    data_leaves_site = c(TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE),
     credential = c("Posit account (browser sign-in, token cached)", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
-                   "OPENAI_API_KEY", "GEMINI_API_KEY", "AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT",
+                   "GEMINI_API_KEY", "AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT",
                    "AWS credentials", "none (OLLAMA server on the site)"),
     stringsAsFactors = FALSE)
 }
@@ -782,6 +784,9 @@ chat_need <- function() {
   }
   if (utils::packageVersion("querychat") < "0.4.2")
     brass_abort("The assistant needs querychat 0.4.2 or later.", class = "brassdb_chat")
+  # shinychat 0.5 fails to load with an older S7 ("Can't find property <S7_generic>@dispatch_args")
+  if (requireNamespace("S7", quietly = TRUE) && utils::packageVersion("S7") < "1.0.0")
+    brass_abort("The assistant needs S7 1.0.0 or later (shinychat does): install.packages(\"S7\").", class = "brassdb_chat")
 }
 
 # R6 method bodies of BrassChatSource refer to these
