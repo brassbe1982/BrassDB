@@ -48,20 +48,25 @@ test_that("[postgres] the platform's migrations give the app login clinic scopin
   owner <- paste0("pf", tag, "_owner"); app <- paste0("pf", tag, "_app"); schema <- paste0("pf", tag)
   pg_admin(sprintf("CREATE ROLE %s LOGIN PASSWORD 'ownerpw'", owner))
   pg_admin(sprintf("CREATE ROLE %s LOGIN PASSWORD 'apppw'", app))
+  ask <- paste0("pf", tag, "_ask")   # as the pack's roles script makes it
+  pg_admin(sprintf("CREATE ROLE %s NOLOGIN", ask)); pg_admin(sprintf("GRANT %s TO %s", ask, app))
   pg_admin(sprintf("CREATE SCHEMA %s AUTHORIZATION %s", schema, owner))
   pg_admin(sprintf("GRANT USAGE ON SCHEMA %s TO %s", schema, app))
   pg_admin(sprintf("ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA %s GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %s", owner, schema, app))
   pg_admin(sprintf("ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA %s GRANT USAGE, SELECT ON SEQUENCES TO %s", owner, schema, app))
   withr::defer({
     pg_admin(sprintf("DROP SCHEMA %s CASCADE", schema))
-    for (r in c(app, owner)) { pg_admin(sprintf("DROP OWNED BY %s", r)); pg_admin(sprintf("DROP ROLE %s", r)) }
+    for (r in c(app, owner, ask)) { pg_admin(sprintf("DROP OWNED BY %s", r)); pg_admin(sprintf("DROP ROLE %s", r)) }
   })
   s <- pg_settings()
   conf <- function(user, pw, clinic = NULL) brass_config("postgres", host = s$host, port = s$port, dbname = s$dbname,
                                                        user = user, password = pw, clinic_id = clinic,
                                                        options = paste0("-c search_path=", schema))
   brass_pool(conf(owner, "ownerpw"), name = "owner"); withr::defer(brass_close("owner"))
-  expect_gte(nrow(brass_migrate(file.path(p, "migrations"), pool = "owner")), 3)
+  expect_gte(nrow(brass_migrate(file.path(p, "migrations"), pool = "owner")), 4)
+  # the assistant's role reads the notes and nothing else
+  expect_true(brass_query("SELECT has_table_privilege(?, 'notes', 'SELECT') AS s", list(ask), pool = "owner")$s)
+  expect_false(brass_query("SELECT has_table_privilege(?, 'notes', 'INSERT') AS s", list(ask), pool = "owner")$s)
   for (cl in 1:2) {
     nm <- paste0("c", cl)
     brass_pool(conf(app, "apppw", clinic = cl), name = nm); withr::defer(brass_close(nm))

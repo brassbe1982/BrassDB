@@ -8,6 +8,9 @@ CREATE ROLE {{app}}_owner LOGIN PASSWORD '${BRASS_OWNER_PASSWORD}';
 CREATE ROLE {{app}}_app LOGIN PASSWORD '${BRASS_APP_PASSWORD}';
 CREATE ROLE {{app}}_backup LOGIN BYPASSRLS PASSWORD '${BRASS_BACKUP_PASSWORD}';
 GRANT pg_monitor TO {{app}}_app, {{app}}_backup;
+-- the assistant's statements run under this role: SELECT on the tables it is given, nothing else
+CREATE ROLE {{app}}_ask NOLOGIN;
+GRANT {{app}}_ask TO {{app}}_app;
 CREATE DATABASE {{app}} OWNER {{app}}_owner;
 \connect {{app}}
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;

@@ -296,6 +296,11 @@ pack_detect_packages <- function(dir) {
   b <- sub("::$", "", unlist(b))
   # BrassDB features whose engine is a suggested package
   extra <- if (any(grepl("brass_analytics", txt, fixed = TRUE))) "duckdb" else character()
+  # the assistant: querychat (with ellmer, shinychat) and, for inline charts, ggsql
+  if (any(grepl("brass_chat", txt, fixed = TRUE))) {
+    extra <- c(extra, "querychat", "yaml")
+    if (any(grepl("visualize", txt, fixed = TRUE))) extra <- c(extra, "ggsql")
+  }
   sort(unique(setdiff(c(a, b, extra), c(pack_base_packages(), ""))))
 }
 

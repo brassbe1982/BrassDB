@@ -13,7 +13,8 @@ platform_start()   # R/db.R: pools, migrations in development, document and anal
 ui <- platform_ui(function(lang) platform_page(
   title = "{{title}}", lang = lang,
   nav_panel(tr("nav_notes", lang), notes_ui("notes", lang), value = "notes", icon = platform_icon("journal-text")),
-  nav_panel(tr("nav_reports", lang), reports_ui("reports", lang), value = "reports", icon = platform_icon("bar-chart"))
+  nav_panel(tr("nav_reports", lang), reports_ui("reports", lang), value = "reports", icon = platform_icon("bar-chart")),
+  if (platform_assistant) nav_panel(tr("nav_ask", lang), ask_ui("ask", lang), value = "ask", icon = platform_icon("chat-dots"))
 ))
 
 server <- function(input, output, session) {
@@ -21,6 +22,7 @@ server <- function(input, output, session) {
   user <- platform_user(session)           # R/access.R: replace with your sign-in
   notes_server("notes", user, lang)
   reports_server("reports", user, lang)
+  if (platform_assistant) ask_server("ask", user, lang)   # R/mod_ask.R
 }
 
 shinyApp(ui, server)

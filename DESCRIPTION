@@ -1,6 +1,6 @@
 Package: BrassDB
 Title: Governed Database Access Layer for Enterprise 'shiny' Applications
-Version: 0.10.1
+Version: 0.11.0
 Authors@R: c(
     person("Ibrahim", "Niankara", role = c("aut", "cre"),
            email = "Ibrahim.niankara@aau.ac.ae"),
@@ -16,6 +16,10 @@ Description: One database-access layer for 'shiny' applications built by
     builds one offline install pack per platform release. A transactional
     outbox, live 'shiny' reactives driven by 'PostgreSQL' notifications,
     and analytics on 'duckdb' over 'Parquet' extracts complete the layer.
+    An assistant built on 'querychat' answers questions asked in plain
+    language with read-only SQL that runs under the layer's own rules:
+    allowed tables only, clinic scoping, budgets, a record of every
+    statement, and the rows kept away from the language model by default.
 License: MIT + file LICENSE
 URL: https://github.com/brassbe1982/BrassDB, https://brassbe1982.github.io/BrassDB/
 BugReports: https://github.com/brassbe1982/BrassDB/issues
@@ -35,12 +39,17 @@ Imports:
 Suggests: 
     callr,
     duckdb (>= 2.0.1),
+    ellmer (>= 0.5.0),
+    ggsql (>= 0.5.2),
     knitr,
+    querychat (>= 0.4.2),
+    R6,
     rmarkdown,
     shiny,
     testthat (>= 3.0.0),
     withr,
-    writexl
+    writexl,
+    yaml
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.2

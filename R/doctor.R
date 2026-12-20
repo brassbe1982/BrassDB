@@ -150,6 +150,11 @@ brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL,
         sprintf("%d analytics tables, oldest refreshed %.1f h ago%s", nrow(f), old, if (miss) sprintf(", %d never refreshed", miss) else ""))
   })
 
+  if (length(.brass$chat_specs)) safely("assistant", function() {
+    st <- brass_chat_status(pool = pool)
+    add("assistant", st$status, st$detail)
+  })
+
   if (!is.null(app)) safely("processes", function() {
     s <- brass_runtime_status(app = app, pool = pool)
     alive <- if (nrow(s)) sum(s$alive & s$role == "app") else 0

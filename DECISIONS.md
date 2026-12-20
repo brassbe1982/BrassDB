@@ -238,6 +238,27 @@ Source: "BrassDB development plan" (Claude Doc), approved by BRASS on
   *visible* clinic still used it. With scoping, another clinic's document
   could share that file. The count is now made across clinics.
 
+## D20. The assistant depends on querychat and runs its SQL under BrassDB's rules
+
+- Decided: 2026-12-20, release 0.11.0. The owner approved the plan
+  "BrassDB querychat upgrade plan" (option A, both releases).
+- BrassDB uses querychat as a suggested dependency and supplies a governed
+  `DataSource`; it does not copy querychat's code. querychat moves fast and a
+  copy would fall behind.
+- querychat's own check reads only the first word of a statement. BrassDB
+  adds three locks of its own: a statement check (one SELECT, listed tables
+  only, no setting-changing or file functions), a read-only transaction or
+  `PRAGMA query_only`, and on PostgreSQL a role that can only read the
+  listed tables. The check refuses `set_config()` because the clinic of
+  row-level security is a setting.
+- Privacy is on by default: the model gets structure, never rows. Health
+  data must not leave a site because someone typed a question; sending rows
+  is switched on per platform (and, with BrassDB.enterprise, per role).
+- The default model is Posit AI's free trial (`chat_posit()`), chosen by the
+  owner; the paid providers and local models stay one setting away. No
+  provider is hard-wired.
+- Tests never call a model: they call the tools as the model would.
+
 ## Fork gates
 
 None opened (D7). See the plan's "Differentiation roadmap for each dependency".

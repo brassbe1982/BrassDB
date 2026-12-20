@@ -1,3 +1,59 @@
+# BrassDB 0.11.0
+
+The assistant: questions asked in plain language, answered with governed SQL.
+
+* `brass_chat(tables)` returns a 'querychat' assistant over a BrassDB pool. A
+  user types a question, the language model writes SQL, BrassDB runs it and
+  the result comes back as reactive `df()`, `sql()` and `title()` values that
+  drive the platform's tables, charts and downloads. Every 'querychat'
+  feature works on top of it: several related tables, the editable SQL
+  panel, inline charts (ggsql), the `/handoff` export.
+* The SQL runs under BrassDB's rules, not querychat's. `brass_chat_check_sql()`
+  refuses more than one statement, anything but SELECT/WITH/VALUES, writes
+  inside a WITH, `SELECT ... INTO`, row locks, file-reading and
+  setting-changing functions, the catalogues, and any table not listed.
+  The statement then runs in a read-only transaction (PostgreSQL) or under
+  `PRAGMA query_only` (SQLite), on PostgreSQL under a role that can only read
+  the listed tables (`brass_chat_setup(role = )`), on the `report` workload
+  pool when there is one, with a statement timeout and a row cap.
+* Clinic scoping applies to generated SQL: row-level security on PostgreSQL;
+  filtered views on SQLite and on DuckDB extracts. `brass_chat_server(qc,
+  actor, clinic_id)` passes the signed-in user and clinic to every statement.
+* `hide_columns` removes columns from what the assistant can see or return.
+* Privacy is on by default: the model sees table structure and the
+  question, never the rows. No value ranges or category lists in the schema
+  unless declared in the data dictionary, only the filter tool, error
+  messages without quoted values. `privacy = FALSE` adds the `query` and
+  `visualize` tools, which send results (or a picture of a chart) to the
+  model. File attachments and stored conversation history are off by
+  default (a clinic computer is shared).
+* `engine = "analytics"` (or `"auto"`) runs the assistant on the DuckDB
+  extracts of `brass_analytics_setup()`, away from the transactional
+  database.
+* `brass_chat_log` records every statement: user, clinic, question, SQL,
+  rows, time, outcome; `brass_chat_history()` reads it. Statements are also
+  written to the audit log when the platform has one.
+* Context: `brass_chat_dictionary()` drafts the data dictionary from the
+  database (types, keys, foreign keys as joins, PostgreSQL comments);
+  `brass_chat_greeting()` writes a French or English greeting without a
+  model call, or reads a stored one; `language = "fr"` makes the assistant
+  answer in French.
+* Models: `brass_chat_client()` reads `BRASSDB_CHAT_CLIENT`, by default
+  `"posit"`, Posit AI's free trial (`ellmer::chat_posit()`).
+  `brass_chat_providers()` lists the paid providers and local models that
+  can replace it. `brass_chat_status()` (also in `brass_doctor()`) checks the
+  setting, the credential, the role and the failure rate;
+  `brass_chat_ping()` asks the model for one word.
+* Platform kit: `brass_new_platform()` platforms have an "Ask the data"
+  page, off until `PLATFORM_ASSISTANT=on`, and a migration that creates the
+  log and the read-only role. The pack's roles script creates that role
+  (`<app>_ask`, no login) and gives it to the app's login; an owner login
+  without the right to create roles leaves it alone and says so.
+  `brass_chat(clinic_id = )` scopes statements made outside a Shiny session.
+  `brass_pack()` adds querychat (and ggsql when
+  the app draws charts) to the pack of an app that calls `brass_chat()`.
+* New vignette: "Ask your data".
+
 # BrassDB 0.10.1
 
 Found by the first install rehearsals on Linux (Ubuntu 24.04 in WSL, native

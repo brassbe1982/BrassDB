@@ -54,6 +54,7 @@ It runs at once on SQLite (\code{shiny::runApp(path)}), and on PostgreSQL when
 the \verb{BRASSDB_*} variables are set, as they are in a pack.
 }
 \examples{
-p <- brass_new_platform(file.path(tempdir(), "pharmacie"), "pharmacie", "Pharmacie", frontier = FALSE)
+p <- brass_new_platform(file.path(tempdir(), "pharmacie"), "pharmacie", "Pharmacie",
+                        frontier = FALSE)
 list.files(p, recursive = TRUE)
 }

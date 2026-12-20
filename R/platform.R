@@ -31,7 +31,8 @@
 #' @return The path, invisibly.
 #' @export
 #' @examples
-#' p <- brass_new_platform(file.path(tempdir(), "pharmacie"), "pharmacie", "Pharmacie", frontier = FALSE)
+#' p <- brass_new_platform(file.path(tempdir(), "pharmacie"), "pharmacie", "Pharmacie",
+#'                         frontier = FALSE)
 #' list.files(p, recursive = TRUE)
 brass_new_platform <- function(path, name, title = name, clinics = TRUE, processes = 3L, frontier = TRUE) {
   if (!grepl("^[a-z][a-z0-9_]{1,30}$", name)) brass_abort("`name` must be a short lower-case name (letters, digits, _).", class = "brassdb_config")

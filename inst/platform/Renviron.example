@@ -8,3 +8,8 @@
 # BRASSDB_CLINIC_ID=1
 # PLATFORM_LANG=fr
 # PLATFORM_TZ=Africa/Ouagadougou
+# "Ask the data" (R/mod_ask.R): off unless set to on. Model: posit (Posit AI free
+# trial, sign-in in the browser once) or a paid provider, see BrassDB::brass_chat_providers().
+# PLATFORM_ASSISTANT=on
+# BRASSDB_CHAT_CLIENT=posit
+# ANTHROPIC_API_KEY=

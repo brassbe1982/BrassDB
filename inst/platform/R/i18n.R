@@ -23,7 +23,11 @@ platform_texts <- list(
   export_all    = c(fr = "Exporter toutes les notes vers Excel", en = "Export all notes to Excel"),
   preparing     = c(fr = "Préparation du fichier...", en = "Preparing the file..."),
   download      = c(fr = "Télécharger %s", en = "Download %s"),
-  language      = c(fr = "Langue", en = "Language")
+  language      = c(fr = "Langue", en = "Language"),
+  nav_ask       = c(fr = "Interroger les données", en = "Ask the data"),
+  ask_title     = c(fr = "Assistant", en = "Assistant"),
+  ask_sql       = c(fr = "Requête SQL utilisée", en = "SQL query used"),
+  ask_all_rows  = c(fr = "Toutes les lignes", en = "All rows")
 )
 
 # The text of `key` in `lang`; `...` fills %s places.
