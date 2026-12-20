@@ -114,7 +114,10 @@ brass_chat <- function(tables, pool = "default", engine = c("auto", "database", 
     if (!is.null(language)) chat_language_instruction(language),
     if (isTRUE(privacy)) paste(
       "Privacy: you never see the rows of these tables, only their structure. Do not ask the user to paste data.",
-      "Answer questions by filtering and sorting the data with the update tool; the user sees the result on screen."),
+      "Answer every question with the querychat_update_dashboard tool; the user sees its result on screen.",
+      "That includes totals, counts, averages and other summaries: send the summary SELECT itself (with GROUP BY",
+      "and aggregate functions, any columns you need) to querychat_update_dashboard. Here it does NOT need to return",
+      "all the table's columns. You will not see the numbers: tell the user the answer is in the table on screen."),
     if (!is.null(extra_instructions)) chat_text_or_file(extra_instructions))
   if (is.null(greeting)) greeting <- brass_chat_greeting(tables, language = language %||% "en", privacy = privacy)
   else greeting <- chat_text_or_file(greeting)
@@ -472,7 +475,10 @@ chat_source_class <- function() {
       },
       test_query = function(query, require_all_columns = FALSE) {
         df <- chat_run(self$spec, query, kind = "filter", table = self$table_name, n = 1L)
-        if (isTRUE(require_all_columns)) {
+        # with privacy the update tool is the only one, so it also carries
+        # summaries (GROUP BY, totals): the result goes to the screen, never
+        # to the model, so it need not keep the table's columns
+        if (isTRUE(require_all_columns) && !isTRUE(self$spec$privacy)) {
           miss <- setdiff(private$colnames, names(df))
           if (length(miss)) {
             brass_abort(sprintf("Query result missing required columns: %s. The query must return all original table columns (in any order).",

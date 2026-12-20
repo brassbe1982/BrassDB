@@ -10,6 +10,12 @@ Found by the first install on the owner's Windows PC:
   paid providers are given as `"anthropic"`, `"openai"`, `"google_gemini"`
   (ellmer picks each provider's current default model); `"provider/model"`
   still pins one. The Posit AI free trial is once per account, then paid.
+* With privacy on, summaries work: totals, counts and averages per group
+  go through the filter tool, and their result replaces the table on
+  screen, never reaching the model. Before, the tool insisted on every
+  column of the table, so a small local model (qwen3 4B) gave up on "Total
+  des recettes par service ce mois-ci" after two refused tries. The
+  instructions now tell the model to send the summary SELECT itself.
 
 # BrassDB 0.11.0
 

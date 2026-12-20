@@ -95,8 +95,10 @@ for (engine in test_engines()) {
     expect_true(all(c("ok", "refused") %in% log$status))
     expect_equal(unique(log$username), "ama")
     expect_true("test question" %in% log$question)
-    # test_query checks that a filter keeps every column
-    expect_error(with_chat_context(src$test_query("SELECT id FROM visits", require_all_columns = TRUE)),
+    # with privacy a summary may replace the table; without, a filter keeps every column
+    expect_named(with_chat_context(src$test_query("SELECT id FROM visits", require_all_columns = TRUE)), "id")
+    open_src <- brass_chat_source("visits", brass_chat_source_spec("visits", privacy = FALSE))
+    expect_error(with_chat_context(open_src$test_query("SELECT id FROM visits", require_all_columns = TRUE)),
                  class = "querychat_missing_columns_error")
     expect_equal(nrow(with_chat_context(src$test_query("SELECT * FROM visits WHERE fee > 6000", TRUE))), 1)
   })
@@ -177,6 +179,13 @@ for (engine in test_engines()) {
       expect_equal(v$title(), "Visites > 6000")
       expect_match(v$sql(), "fee > 6000")
       expect_equal(nrow(v$df()), 1)
+      # with privacy a summary goes through the same tool, to the screen only
+      sm <- tools$querychat_update_dashboard(query = "SELECT doctor_id, SUM(fee) AS total FROM visits GROUP BY doctor_id",
+                                             title = "Recettes par m\u00e9decin", table = "visits")
+      expect_null(sm@error)
+      expect_false(grepl("[0-9]{4}", paste(format(sm@value), collapse = " ")))   # no figures back to the model
+      session$flushReact()
+      expect_setequal(names(v$df()), c("doctor_id", "total"))
       bad <- tools$querychat_update_dashboard(query = "DELETE FROM visits", title = "x", table = "visits")
       expect_false(is.null(bad@error))
     })
