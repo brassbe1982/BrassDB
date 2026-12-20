@@ -125,7 +125,102 @@ brass_clinic_status <- function(pool = "default") {
   })
 }
 
+#' Clinic scoping for BrassDB's own tables
+#'
+#' `brass_documents`, `brass_jobs` and `brass_outbox` carry a `clinic_id`
+#' column from their setup, filled from the current clinic.
+#' `brass_core_scope()` adds row-level security to them on PostgreSQL, so a
+#' login that does not own the tables sees and changes only the documents,
+#' jobs and events of its clinic. Run it as the owner, from a migration, after
+#' the three setup functions. Running it again changes nothing. On SQLite it
+#' does nothing.
+#'
+#' The policy differs from [brass_clinic_scope()] in two ways:
+#' * Rows with no clinic stay possible. A connection with no clinic set sees
+#'   and writes only those rows (system jobs and events).
+#' * Service code can work across clinics for one transaction with
+#'   `brass_with_all_clinics()`. BrassDB's own workers use it to claim jobs
+#'   and events of every clinic (each handler then runs in the clinic of its
+#'   job or event), to check the document store, and to count the documents
+#'   that share a file before it is removed.
+#'
+#' `brass_with_all_clinics()` is for workers and operator screens, never for
+#' code that serves one user's request. Like the clinic itself it is a
+#' connection setting: row-level security here guards against mistakes in
+#' application code, not against a person who can run their own SQL with the
+#' app login.
+#'
+#' @param tables Which of BrassDB's tables to scope. Tables that do not exist
+#'   are skipped.
+#' @param code A function with no arguments, or one taking the connection. It
+#'   runs in a transaction ([brass_transaction()]).
+#' @param pool Pool name.
+#' @return `brass_core_scope()`: the tables scoped, invisibly.
+#'   `brass_with_all_clinics()`: the value of `code`.
+#' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_job_setup()
+#' brass_core_scope()
+#' brass_with_all_clinics(function() brass_query("SELECT COUNT(*) AS n FROM brass_jobs"))
+#' brass_close()
+brass_core_scope <- function(tables = c("brass_documents", "brass_jobs", "brass_outbox"), pool = "default") {
+  ctx <- get_ctx(pool)
+  bad <- setdiff(tables, c("brass_documents", "brass_jobs", "brass_outbox"))
+  if (length(bad)) brass_abort(paste("Not one of BrassDB's clinic tables:", paste(bad, collapse = ", "),
+                                     "- use brass_clinic_scope() for the platform's own tables."), class = "brassdb_config")
+  if (ctx$engine != "postgres") return(invisible(character()))
+  done <- character()
+  brass_transaction(function(con) {
+    for (t in tables) {
+      if (!"clinic_id" %in% table_columns(ctx, con, t)) next
+      for (sql in core_scope_sql(t)) tx_exec(ctx, con, sql)
+      done <<- c(done, t)
+    }
+  }, pool = pool)
+  invisible(done)
+}
+
+#' @rdname brass_core_scope
+#' @export
+brass_with_all_clinics <- function(code, pool = "default") {
+  if (!is.function(code)) brass_abort("`code` must be a function.", class = "brassdb_config")
+  ctx <- get_ctx(pool)
+  old <- isTRUE(ctx$clinic_all)
+  brass_transaction(function(con) {
+    on.exit({
+      ctx$clinic_all <- old
+      if (!old && ctx$engine == "postgres" && !is.null(ctx$tx_con))
+        try(set_all_clinics(con, FALSE), silent = TRUE)
+    }, add = TRUE)
+    ctx$clinic_all <- TRUE
+    if (!old && ctx$engine == "postgres") set_all_clinics(con, TRUE)
+    call_code(code, con)
+  }, pool = pool)
+}
+
 # ---- internals ----
+
+# BrassDB's own queries that must see every clinic. A plain call on SQLite,
+# which has no row-level security.
+all_clinics <- function(pool, code) {
+  if (get_ctx(pool)$engine != "postgres") return(code())
+  brass_with_all_clinics(code, pool = pool)
+}
+
+set_all_clinics <- function(con, on) {
+  DBI::dbGetQuery(con, "SELECT set_config('brass.clinic_all', $1, true)", params = list(if (isTRUE(on)) "on" else "off"))
+  invisible()
+}
+
+core_scope_sql <- function(table) {
+  q <- function(x) paste0('"', x, '"')
+  rule <- sprintf("(clinic_id IS NOT DISTINCT FROM %s OR current_setting('brass.clinic_all', true) = 'on')", clinic_expr)
+  c(sprintf("CREATE INDEX IF NOT EXISTS %s ON %s (clinic_id)", q(paste0("idx_", table, "_clinic_id")), q(table)),
+    sprintf("ALTER TABLE %s ENABLE ROW LEVEL SECURITY", q(table)),
+    sprintf("DROP POLICY IF EXISTS brass_clinic ON %s", q(table)),
+    sprintf("CREATE POLICY brass_clinic ON %s USING %s WITH CHECK %s", q(table), rule, rule))
+}
 
 clinic_expr <- "NULLIF(current_setting('brass.clinic_id', true), '')::integer"
 

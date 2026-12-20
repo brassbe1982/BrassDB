@@ -1,3 +1,57 @@
+# BrassDB 0.10.0
+
+The platform kit follows the BRASS engineering standard, BrassDB's own
+tables can be kept apart per site, and packs no longer ship the wrong bslib.
+
+* Platform kit. `brass_new_platform()` now writes a platform on the frontier
+  theme and app shell (from a `_brand.yml`, with dark mode, sprite icons and
+  a strict content security policy), in French and English from one text
+  table (`R/i18n.R`), with times stored in UTC and shown in the platform's
+  time zone, and with the rules and the SQL in service files (`R/svc_*.R`)
+  apart from the modules. The page of each language is rendered once and
+  then served from memory. `precompile.R` compiles the stylesheet at build
+  time, and the theme is lean. With BRASS's bslib frontier build installed,
+  `brass_new_platform()` also writes `checks/` and compiles the stylesheet
+  (`frontier = FALSE` skips both). With bslib from CRAN the platform opens
+  as a plain navbar page. Before, the kit wrote `page_navbar()` with a plain
+  Bootstrap theme, English only, with local-time timestamps. Files are
+  written with LF line endings on every platform.
+* Site scoping of BrassDB's own tables. `brass_core_scope()` puts
+  `brass_documents`, `brass_jobs` and `brass_outbox` under row-level
+  security on PostgreSQL: a login that does not own the tables sees and
+  changes only the rows of its clinic. Rows with no clinic stay possible for
+  system work. `brass_with_all_clinics()` lets service code work across
+  clinics for one transaction. BrassDB's workers use it: the job worker and
+  the outbox dispatcher claim work of every clinic and run each handler in
+  the clinic of its job or event; `brass_document_reconcile()` checks the
+  whole store; purging a document counts the documents of every clinic that
+  share its file before the file is removed; `brass_outbox_status()`,
+  `brass_outbox_retry()` and `brass_outbox_prune()` cover every clinic.
+  The kit's migrations call `brass_core_scope()`. An existing platform adds
+  it in a new migration. Nothing changes for a platform that does not call
+  it, or on SQLite. See DECISIONS.md, D19.
+* Packs and tarballs. `brass_pack(local_packages = )` now defaults to
+  `brass_pack_local_packages()`, which reads the option
+  `brassdb.local_packages` or `BRASSDB_LOCAL_PACKAGES` (files or folders,
+  separated by `;`; the highest version of each package wins), so a build
+  machine names its tarballs once. `brass_pack()` refuses an app that uses
+  the frontier build of bslib when no bslib tarball is given, and warns
+  about any package installed in a newer version than CRAN's.
+* nginx in a pack: browsers keep the versioned static files of R packages
+  for an hour and content-named files (the precompiled theme) for good, text
+  is compressed, per-session files are never cached, and every response
+  carries `X-Content-Type-Options`. With TLS: HTTP/2, HSTS, a session cache
+  and a `Secure` routing cookie.
+* A pack no longer copies `checks/.login` (the test sign-in of the
+  accessibility sweep) or `checks/out/` (its screenshots and results).
+* `brass_pack(max_per_process = )` passes the per-process connection cap to
+  `brass_pool_budget()`, whose summary now says why a process is capped: an
+  R process runs one query at a time, so a larger pool would stay idle.
+
+Tested on Windows with R 4.6.2: SQLite, and PostgreSQL 17. The pack's
+install, upgrade and rollback scripts and the new nginx settings have not
+been run on a Linux server.
+
 # BrassDB 0.9.2
 
 * `brass_pack()` works on Windows. It stopped with "Invalid back reference"

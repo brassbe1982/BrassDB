@@ -214,6 +214,30 @@ Source: "BrassDB development plan" (Claude Doc), approved by BRASS on
   run correctly stays in BrassDB. The cockpit reads what BrassDB already
   records (doctor, heartbeats, metrics, jobs, outbox, extracts, audit chain).
 
+## D19. BrassDB's own tables are site-scoped on request, with an all-sites setting for service code
+
+- Decided: 2026-12-20, release 0.10.0. The owner asked for the documents,
+  jobs and events of each site to be kept apart.
+- `brass_core_scope()` is a call a platform makes in a migration, not a
+  change to the setup functions: an existing platform keeps working until it
+  adds the migration. The kit calls it.
+- The clinic column of these tables stays nullable, and the policy compares
+  with `IS NOT DISTINCT FROM`: a connection with no clinic reads and writes
+  only rows with no clinic. System jobs and events need such rows.
+- Workers must see every site: the job worker, the outbox dispatcher, the
+  nightly document check. They set `brass.clinic_all` for one transaction
+  (`brass_with_all_clinics()`), and each handler still runs in the clinic of
+  its job or event. A separate worker login with `BYPASSRLS` was the other
+  option; it needs new roles in every pack and cannot be tested without a
+  Linux server, so it was left for later.
+- The setting has the same strength as `brass.clinic_id`, which the app
+  login already sets for itself: row-level security here guards against
+  mistakes in application code, not against someone who can run their own
+  SQL with the app login.
+- Found on the way: purging a document removed its file when no row of the
+  *visible* clinic still used it. With scoping, another clinic's document
+  could share that file. The count is now made across clinics.
+
 ## Fork gates
 
 None opened (D7). See the plan's "Differentiation roadmap for each dependency".

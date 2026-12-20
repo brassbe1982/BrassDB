@@ -110,3 +110,83 @@ test_that("[postgres] a backup of clinic-scoped tables needs a login that bypass
   expect_match(m$tables, "visits=3", fixed = TRUE)        # every clinic's rows, not only clinic 1's
   expect_true(isTRUE(brass_check_backup(f2, pool = "app_bk")))
 })
+
+test_that("brass_core_scope() is checked, and does nothing on SQLite", {
+  local_pool("sqlite")
+  brass_job_setup()
+  expect_error(brass_core_scope("patients"), class = "brassdb_config")
+  expect_equal(brass_core_scope(), character())
+  expect_equal(brass_with_all_clinics(function() brass_query("SELECT COUNT(*) AS n FROM brass_jobs")$n), 0)
+  expect_error(brass_with_all_clinics("x"), class = "brassdb_config")
+})
+
+test_that("[postgres] documents, jobs and events are kept apart per clinic, and workers serve every clinic", {
+  skip_if(!"postgres" %in% test_engines(), "PostgreSQL not configured")
+  cfg <- local_pool("postgres")
+  schema <- attr(cfg, "schema")
+  brass_document_setup(); brass_job_setup(); brass_outbox_setup()
+  expect_setequal(brass_core_scope(), c("brass_documents", "brass_jobs", "brass_outbox"))
+  expect_setequal(brass_core_scope(), c("brass_documents", "brass_jobs", "brass_outbox"))   # again: no error
+  st <- brass_clinic_status()
+  expect_true(all(st$rls[st$table %in% c("brass_documents", "brass_jobs", "brass_outbox")]))
+
+  role <- "brassdb_test_core"
+  pg_admin(sprintf("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '%s') THEN CREATE ROLE %s LOGIN PASSWORD 'app_pw'; END IF; END $$", role, role))
+  pg_admin(sprintf("GRANT USAGE ON SCHEMA %s TO %s", schema, role))
+  pg_admin(sprintf("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %s TO %s", schema, role))
+  pg_admin(sprintf("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %s TO %s", schema, role))
+  withr::defer(pg_admin(sprintf("REVOKE USAGE ON SCHEMA %s FROM %s", schema, role)))
+  withr::defer(pg_admin(sprintf("REVOKE ALL ON ALL SEQUENCES IN SCHEMA %s FROM %s", schema, role)))
+  withr::defer(pg_admin(sprintf("REVOKE ALL ON ALL TABLES IN SCHEMA %s FROM %s", schema, role)))
+  s <- pg_settings()
+  app <- function(clinic, name) brass_pool(brass_config("postgres", host = s$host, port = s$port, dbname = s$dbname, user = role,
+                                                        password = "app_pw", schema = schema, clinic_id = clinic), name = name, replace = TRUE)
+  app(1, "c1"); app(2, "c2"); app(NULL, "worker")
+  withr::defer(for (p in c("c1", "c2", "worker")) brass_close(p))
+  store <- withr::local_tempdir()
+  withr::local_options(brassdb.document_root = store)
+  f <- file.path(withr::local_tempdir(), "same.txt"); writeLines("the same file in two clinics", f)
+
+  # documents: each clinic sees its own; the shared file survives a purge in one clinic
+  d1 <- brass_document_put(f, pool = "c1"); d2 <- brass_document_put(f, pool = "c2")
+  expect_equal(d1$sha256, d2$sha256)
+  expect_equal(brass_query("SELECT id FROM brass_documents", pool = "c1")$id, d1$id)
+  expect_equal(brass_query("SELECT id FROM brass_documents", pool = "c2")$id, d2$id)
+  expect_equal(nrow(brass_document_info(d2$id, pool = "c1")), 0)
+  expect_error(brass_document_get(d2$id, pool = "c1"), class = "brassdb_document_missing")
+  expect_equal(nrow(brass_query("SELECT id FROM brass_documents", pool = "worker")), 0)             # no clinic: none
+  rec <- brass_document_reconcile(fix = TRUE, grace_minutes = 0, pool = "worker")                    # the nightly check sees both
+  expect_equal(rec$summary$documents, 2); expect_equal(rec$summary$orphans, 0); expect_equal(rec$summary$removed, 0)
+  brass_document_delete(d1$id, purge = TRUE, pool = "c1")
+  expect_true(file.exists(brass_document_get(d2$id, pool = "c2")))                                   # clinic 2 still has its file
+  # writing a row for another clinic is refused
+  expect_error(brass_execute("INSERT INTO brass_documents (sha256, size_bytes, mime_type, clinic_id, created_at) VALUES ('x', 1, 'text/plain', 2, 'now')", pool = "c1"))
+
+  # jobs: submitted per clinic, claimed by a worker with no clinic, run in the job's clinic
+  j1 <- brass_job_submit("which", pool = "c1"); j2 <- brass_job_submit("which", pool = "c2")
+  expect_equal(nrow(brass_job_status(j2, pool = "c1")), 0)
+  expect_equal(brass_job_worker(list(which = function(payload, job) list(clinic = brass_clinic_id("worker"))),
+                                idle_exit = 0, pool = "worker"), 2)
+  expect_equal(brass_job_result(j1, pool = "c1")$clinic, 1)
+  expect_equal(brass_job_result(j2, pool = "c2")$clinic, 2)
+  expect_null(brass_job_result(j2, pool = "c1"))
+
+  # events: the same, and the operator's status counts every clinic
+  brass_transaction(function() brass_emit("ping", list(a = 1), pool = "c1"), pool = "c1")
+  brass_transaction(function() brass_emit("ping", list(a = 2), pool = "c2"), pool = "c2")
+  expect_equal(nrow(brass_query("SELECT id FROM brass_outbox", pool = "c1")), 1)
+  expect_equal(sum(brass_outbox_status(pool = "c1")$n), 2)
+  seen <- integer()
+  r <- brass_outbox_dispatch(list(ping = function(payload, event) { seen <<- c(seen, brass_clinic_id("worker")); TRUE }), pool = "worker")
+  expect_equal(r$done, 2); expect_setequal(seen, 1:2)
+  st <- brass_outbox_status(pool = "worker")
+  expect_equal(st$n[st$status == "done"], 2)
+
+  # system rows (no clinic) stay possible for a connection with no clinic
+  js <- brass_job_submit("which", pool = "worker")
+  expect_equal(brass_job_status(js, pool = "worker")$status, "queued")
+  expect_equal(nrow(brass_job_status(js, pool = "c1")), 0)
+  # the all-clinics setting ends with its transaction
+  expect_equal(brass_with_all_clinics(function() nrow(brass_query("SELECT id FROM brass_jobs", pool = "c1")), pool = "c1"), 3)
+  expect_equal(nrow(brass_query("SELECT id FROM brass_jobs", pool = "c1")), 1)
+})

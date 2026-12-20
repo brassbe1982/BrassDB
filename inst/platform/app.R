@@ -7,17 +7,20 @@ for (f in list.files("R", pattern = "\\.R$", full.names = TRUE)) source(f, local
 
 platform_start()   # R/db.R: pools, migrations in development, document and analytics settings
 
-ui <- page_navbar(
-  title = "{{title}}",
-  theme = bs_theme(version = 5),
-  nav_panel("Notes", notes_ui("notes")),
-  nav_panel("Reports", reports_ui("reports"))
-)
+# The page is built once per language and then served from memory
+# (R/theme.R, platform_ui): many people opening the app at the same moment do
+# not wait for one R process to build the same page again and again.
+ui <- platform_ui(function(lang) platform_page(
+  title = "{{title}}", lang = lang,
+  nav_panel(tr("nav_notes", lang), notes_ui("notes", lang), value = "notes", icon = platform_icon("journal-text")),
+  nav_panel(tr("nav_reports", lang), reports_ui("reports", lang), value = "reports", icon = platform_icon("bar-chart"))
+))
 
 server <- function(input, output, session) {
-  user <- platform_user(session)   # replace with your login (R/db.R)
-  notes_server("notes", user)
-  reports_server("reports", user)
+  lang <- platform_session_lang(session)   # R/i18n.R
+  user <- platform_user(session)           # R/access.R: replace with your sign-in
+  notes_server("notes", user, lang)
+  reports_server("reports", user, lang)
 }
 
 shinyApp(ui, server)

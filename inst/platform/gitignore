@@ -3,3 +3,9 @@ data/
 *.env
 .Rproj.user/
 .Rhistory
+checks/.login
+checks/out/
+*.sqlite
+*.db
+*.duckdb
+backups/

@@ -1,19 +1,31 @@
 test_that("a new platform is written with its parts and placeholders filled", {
   p <- file.path(withr::local_tempdir(), "pharma")
-  brass_new_platform(p, "pharma", "Pharmacie Centrale")
+  brass_new_platform(p, "pharma", "Pharmacie Centrale", frontier = FALSE)
   f <- list.files(p, recursive = TRUE, all.files = TRUE)
   for (x in c("app.R", "worker.R", "R/db.R", "R/mod_notes.R", "R/mod_reports.R", "migrations/0001_brass_core.R",
-              "deploy/pack.R", "tests/testthat/test-platform.R", ".gitignore", "README.md", "VERSION"))
+              "deploy/pack.R", "tests/testthat/test-platform.R", ".gitignore", "README.md", "VERSION",
+              "_brand.yml", "precompile.R", "R/theme.R", "R/i18n.R", "R/access.R", "R/svc_notes.R", ".Renviron.example",
+              "checks/start_test_app.R"))
     expect_true(x %in% f, info = x)
+  # written with LF line endings on every platform
+  expect_false(any(vapply(file.path(p, f), function(x) any(readBin(x, "raw", file.size(x)) == as.raw(13)), logical(1))))
+  # the standard: frontier shell and brand theme, no fixed language, times in UTC, SQL only in services
+  expect_true(any(grepl("page_app_shell", readLines(file.path(p, "R", "theme.R")), fixed = TRUE)))
+  expect_true(any(grepl("bs_theme_frontier(brand = \"_brand.yml\"", readLines(file.path(p, "R", "theme.R")), fixed = TRUE)))
+  mods <- unlist(lapply(file.path(p, "R", c("mod_notes.R", "mod_reports.R")), readLines))
+  expect_false(any(grepl("brass_(insert|execute|transaction)\\(|format\\(Sys.time", mods)))
+  expect_true(any(grepl("tz = \"UTC\"", readLines(file.path(p, "R", "svc_notes.R")), fixed = TRUE)))
+  expect_true(any(grepl("brass_core_scope", readLines(file.path(p, "migrations", "0003_notes_live_and_scope.R")))))
   all <- unlist(lapply(file.path(p, f), readLines, warn = FALSE))
   expect_false(any(grepl("{{", all, fixed = TRUE)))
   expect_true(any(grepl("Pharmacie Centrale", readLines(file.path(p, "app.R")))))
   expect_true(any(grepl("brass_clinic_scope", readLines(file.path(p, "migrations", "0003_notes_live_and_scope.R")))))
   expect_true(any(grepl("BRASSDB_CLINIC_ID", readLines(file.path(p, "deploy", "pack.R")), fixed = TRUE)))
-  expect_silent(parse(file.path(p, "deploy", "pack.R")))
+  for (x in grep("\\.R$", f, value = TRUE)) expect_silent(parse(file.path(p, x)))
   expect_error(brass_new_platform(p, "pharma"), class = "brassdb_config")
   expect_error(brass_new_platform(tempfile(), "Bad Name"), class = "brassdb_config")
-  q <- brass_new_platform(file.path(withr::local_tempdir(), "solo"), "solo", clinics = FALSE)
+  q <- brass_new_platform(file.path(withr::local_tempdir(), "solo"), "solo", clinics = FALSE, frontier = FALSE)
+  expect_false(any(grepl("brass_core_scope(", readLines(file.path(q, "migrations", "0003_notes_live_and_scope.R")), fixed = TRUE)))
   expect_false(any(grepl("brass_clinic_scope(", readLines(file.path(q, "migrations", "0003_notes_live_and_scope.R")), fixed = TRUE)))
 })
 
@@ -31,7 +43,7 @@ test_that("[postgres] the platform's migrations give the app login clinic scopin
   skip_on_cran()
   skip_if(!"postgres" %in% test_engines(), "PostgreSQL not configured")
   p <- file.path(withr::local_tempdir(), "pharma")
-  brass_new_platform(p, "pharma")
+  brass_new_platform(p, "pharma", frontier = FALSE)
   tag <- paste(sample(letters, 6, TRUE), collapse = "")
   owner <- paste0("pf", tag, "_owner"); app <- paste0("pf", tag, "_app"); schema <- paste0("pf", tag)
   pg_admin(sprintf("CREATE ROLE %s LOGIN PASSWORD 'ownerpw'", owner))

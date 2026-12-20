@@ -118,8 +118,9 @@ brass_job_worker <- function(handlers, poll = 1, max_jobs = Inf, idle_exit = Inf
 #' @export
 brass_job_recover <- function(stale_minutes = 30, pool = "default") {
   cutoff <- utc_text(Sys.time() - stale_minutes * 60)
-  brass_execute("UPDATE brass_jobs SET status = 'queued', worker = NULL WHERE status = 'running' AND started_at < ?",
-                list(cutoff), pool = pool)
+  all_clinics(pool, function() brass_execute(
+    "UPDATE brass_jobs SET status = 'queued', worker = NULL WHERE status = 'running' AND started_at < ?",
+    list(cutoff), pool = pool))
 }
 
 #' Create the jobs table
@@ -148,11 +149,12 @@ job_claim <- function(types, worker, pool) {
   now <- utc_now()
   in_types <- paste(rep("?", length(types)), collapse = ", ")
   if (ctx$engine == "postgres") {
-    r <- brass_query(sprintf(
+    # the worker serves every clinic: claim across them, then run in the job's own
+    r <- all_clinics(pool, function() brass_query(sprintf(
       "UPDATE brass_jobs SET status = 'running', attempts = attempts + 1, started_at = ?, worker = ?
        WHERE id = (SELECT id FROM brass_jobs WHERE status = 'queued' AND run_after <= ? AND type IN (%s)
                    ORDER BY priority DESC, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-       RETURNING *", in_types), c(list(now, worker, now), as.list(types)), pool = pool)
+       RETURNING *", in_types), c(list(now, worker, now), as.list(types)), pool = pool))
   } else {
     r <- brass_transaction(function() {
       j <- brass_query(sprintf("SELECT id FROM brass_jobs WHERE status = 'queued' AND run_after <= ? AND type IN (%s)
@@ -177,13 +179,15 @@ job_run <- function(job, handler, retry_after, pool) {
     error = function(e) structure(list(message = conditionMessage(e)), class = "brass_job_error"))
   if (inherits(value, "brass_job_error")) {
     last <- job$attempts >= job$max_attempts
-    brass_execute("UPDATE brass_jobs SET status = ?, error = ?, run_after = ?, finished_at = ?, worker = NULL WHERE id = ?",
-                  list(if (last) "failed" else "queued", substr(value$message, 1, 2000),
-                       utc_text(Sys.time() + retry_after), if (last) utc_now() else NA_character_, job$id), pool = pool)
+    all_clinics(pool, function() brass_execute(
+      "UPDATE brass_jobs SET status = ?, error = ?, run_after = ?, finished_at = ?, worker = NULL WHERE id = ?",
+      list(if (last) "failed" else "queued", substr(value$message, 1, 2000),
+           utc_text(Sys.time() + retry_after), if (last) utc_now() else NA_character_, job$id), pool = pool))
     return(invisible(FALSE))
   }
-  brass_execute("UPDATE brass_jobs SET status = 'done', result = ?, error = NULL, finished_at = ? WHERE id = ?",
-                list(as.character(jsonlite::toJSON(value, auto_unbox = TRUE, null = "null", digits = NA)),
-                     utc_now(), job$id), pool = pool)
+  all_clinics(pool, function() brass_execute(
+    "UPDATE brass_jobs SET status = 'done', result = ?, error = NULL, finished_at = ? WHERE id = ?",
+    list(as.character(jsonlite::toJSON(value, auto_unbox = TRUE, null = "null", digits = NA)),
+         utc_now(), job$id), pool = pool))
   invisible(TRUE)
 }

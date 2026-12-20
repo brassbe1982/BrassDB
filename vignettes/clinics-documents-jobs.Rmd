@@ -28,6 +28,7 @@ brass_clinic_scope(c("patients", "invoices"), existing = 1)
 
 brass_query("SELECT COUNT(*) FROM patients")                       # clinic 1 only
 brass_with_clinic(2, function() brass_query("SELECT COUNT(*) FROM patients"))
+brass_core_scope()                                                 # BrassDB's documents, jobs and events too
 brass_clinic_status()                                              # which tables are scoped
 ```
 

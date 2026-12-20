@@ -12,7 +12,7 @@ brass_pack(
   processes = 4L,
   max_connections = 100L,
   packages = NULL,
-  local_packages = character(),
+  local_packages = brass_pack_local_packages(),
   download = TRUE,
   worker = NULL,
   http_port = 80L,
@@ -25,7 +25,8 @@ brass_pack(
   r_version = paste(R.version$major, R.version$minor, sep = "."),
   pg_version = "16",
   nginx_version = "1.27",
-  repos = getOption("repos")
+  repos = getOption("repos"),
+  max_per_process = 12L
 )
 }
 \arguments{
@@ -45,7 +46,12 @@ brass_pack(
 app's R files for \code{library()}, \code{require()} and \verb{pkg::}.}
 
 \item{local_packages}{Paths of source tarballs to ship as they are (BrassDB
-itself, forks such as a patched bslib). They win over CRAN versions.}
+itself, forks such as BRASS's bslib frontier build). They win over CRAN
+versions. The default, \code{\link[=brass_pack_local_packages]{brass_pack_local_packages()}}, reads the option
+\code{brassdb.local_packages} or \code{BRASSDB_LOCAL_PACKAGES}, so a build machine
+names its tarballs once. An app that uses the frontier build of bslib is
+refused without that tarball: CRAN's bslib would install and the app
+would not start.}
 
 \item{download}{\code{TRUE} to download the CRAN packages and their
 dependencies into the pack now (needs internet on the build machine).
@@ -71,6 +77,9 @@ the app (no secrets: those go in the server's env file after install).}
 \item{r_version, pg_version, nginx_version}{Image versions for the Docker target.}
 
 \item{repos}{CRAN mirror for \code{download = TRUE}.}
+
+\item{max_per_process}{Most connections one app process may hold, passed
+to \code{\link[=brass_pool_budget]{brass_pool_budget()}}.}
 }
 \value{
 The pack folder, invisibly.
@@ -101,5 +110,6 @@ set for every process so \code{processes} x pools fit \code{max_connections}.
 Secrets are never in the pack: install scripts generate the passwords on
 the server. Files that look like data or secrets (\verb{*.db}, \verb{*.sqlite},
 \code{.Renviron}, \code{.env}, \verb{*secret*}, \verb{data/}, \verb{.git/}, \verb{renv/library/},
-\verb{rsconnect/}) are left out of the copy of the app.
+\verb{rsconnect/}, and the test sign-in and results of the checks, \code{checks/.login}
+and \verb{checks/out/}) are left out of the copy of the app.
 }

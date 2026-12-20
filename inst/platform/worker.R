@@ -5,7 +5,7 @@ suppressPackageStartupMessages(library(BrassDB))
 # run from the app folder, however the service started us (Rscript app/worker.R)
 me <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 if (length(me)) setwd(dirname(normalizePath(me[1])))
-source("R/db.R")
+for (f in c("R/db.R", "R/access.R", "R/svc_notes.R")) source(f)
 dev <- !nzchar(Sys.getenv("BRASSDB_ENGINE"))
 cfg <- if (dev) brass_config("sqlite", path = "data/{{name}}.db") else brass_config(application_name = "{{name}}/worker")
 brass_pool(cfg)
@@ -24,7 +24,7 @@ every <- function(seconds) { last <- -Inf; function() { now <- as.numeric(Sys.ti
 seal_due <- every(60); refresh_due <- every(300); reconcile_due <- every(24 * 3600)
 stop_at <- as.numeric(Sys.getenv("WORKER_MAX_SECONDS", "Inf"))
 t0 <- as.numeric(Sys.time())
-log <- function(...) message(format(Sys.time(), "%H:%M:%S "), ...)
+log <- function(...) message(format(Sys.time(), "%Y-%m-%d %H:%M:%SZ ", tz = "UTC"), ...)
 repeat {
   tryCatch({
     n <- brass_outbox_dispatch(events)$done

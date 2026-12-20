@@ -135,7 +135,8 @@ brass_document_delete <- function(id, purge = FALSE, store = NULL, pool = "defau
   }
   brass_execute("DELETE FROM brass_documents WHERE id = ?", list(as.numeric(id)), pool = pool)
   # the file goes only after the row is gone for good, and only if unused
-  left <- brass_query("SELECT COUNT(*) AS n FROM brass_documents WHERE sha256 = ?", list(d$sha256), pool = pool)$n
+  # documents of another clinic may share the file: count across clinics
+  left <- all_clinics(pool, function() brass_query("SELECT COUNT(*) AS n FROM brass_documents WHERE sha256 = ?", list(d$sha256), pool = pool)$n)
   if (left == 0) unlink(blob_path(root, d$sha256))
   invisible(TRUE)
 }
@@ -217,7 +218,8 @@ brass_scan_clamav <- function(command = "clamdscan", args = NULL) {
 #' @export
 brass_document_reconcile <- function(verify = TRUE, fix = FALSE, grace_minutes = 60, store = NULL, pool = "default") {
   root <- document_root(store)
-  rows <- brass_query("SELECT id, sha256 FROM brass_documents", pool = pool)
+  # every clinic's documents: a file one clinic cannot see is not an orphan
+  rows <- all_clinics(pool, function() brass_query("SELECT id, sha256 FROM brass_documents", pool = pool))
   files <- list.files(file.path(root, "objects"), recursive = TRUE, full.names = TRUE)
   names(files) <- basename(files)
   old <- function(p) as.numeric(difftime(Sys.time(), file.mtime(p), units = "mins")) > grace_minutes

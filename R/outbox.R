@@ -79,13 +79,15 @@ brass_outbox_dispatch <- function(handlers, batch = 100L, max_attempts = 8L, bac
     if (inherits(res, "brass_outbox_error")) {
       dead <- ev$attempts >= max_attempts
       delay <- min(3600, backoff_s * 2^(ev$attempts - 1))
-      brass_execute("UPDATE brass_outbox SET status = ?, error = ?, available_at = ?, processed_at = ?, worker = NULL WHERE id = ?",
-                    list(if (dead) "dead" else "pending", substr(res$message, 1, 2000), utc_text(Sys.time() + delay),
-                         if (dead) utc_now() else NA_character_, ev$id), pool = pool)
+      all_clinics(pool, function() brass_execute(
+        "UPDATE brass_outbox SET status = ?, error = ?, available_at = ?, processed_at = ?, worker = NULL WHERE id = ?",
+        list(if (dead) "dead" else "pending", substr(res$message, 1, 2000), utc_text(Sys.time() + delay),
+             if (dead) utc_now() else NA_character_, ev$id), pool = pool))
       counts[[if (dead) "dead" else "retried"]] <- counts[[if (dead) "dead" else "retried"]] + 1L
     } else {
-      brass_execute("UPDATE brass_outbox SET status = 'done', error = NULL, processed_at = ? WHERE id = ?",
-                    list(utc_now(), ev$id), pool = pool)
+      all_clinics(pool, function() brass_execute(
+        "UPDATE brass_outbox SET status = 'done', error = NULL, processed_at = ? WHERE id = ?",
+        list(utc_now(), ev$id), pool = pool))
       counts[["done"]] <- counts[["done"]] + 1L
     }
   }
@@ -127,8 +129,10 @@ brass_outbox_worker <- function(handlers, poll = 5, max_seconds = Inf, pool = "d
 #'   and `oldest_pending_s`, the age of the oldest pending event (the lag).
 #' @export
 brass_outbox_status <- function(pool = "default") {
-  r <- brass_query("SELECT topic, status, COUNT(*) AS n, MIN(created_at) AS oldest FROM brass_outbox GROUP BY topic, status ORDER BY topic, status",
-                   pool = pool)
+  # an operator's view: events of every clinic
+  r <- all_clinics(pool, function() brass_query(
+    "SELECT topic, status, COUNT(*) AS n, MIN(created_at) AS oldest FROM brass_outbox GROUP BY topic, status ORDER BY topic, status",
+    pool = pool))
   if (!nrow(r)) return(data.frame(topic = character(), status = character(), n = numeric(), oldest_pending_s = numeric()))
   old <- as.POSIXct(r$oldest, tz = "UTC", format = "%Y-%m-%d %H:%M:%S")
   r$oldest_pending_s <- ifelse(r$status == "pending", round(as.numeric(difftime(Sys.time(), old, units = "secs"))), NA_real_)
@@ -143,9 +147,11 @@ brass_outbox_status <- function(pool = "default") {
 #' @export
 brass_outbox_retry <- function(ids, pool = "default") {
   n <- 0
-  for (id in ids) n <- n + brass_execute(
-    "UPDATE brass_outbox SET status = 'pending', attempts = 0, available_at = ?, error = NULL WHERE id = ? AND status = 'dead'",
-    list(utc_now(), as.numeric(id)), pool = pool)
+  all_clinics(pool, function() {
+    for (id in ids) n <<- n + brass_execute(
+      "UPDATE brass_outbox SET status = 'pending', attempts = 0, available_at = ?, error = NULL WHERE id = ? AND status = 'dead'",
+      list(utc_now(), as.numeric(id)), pool = pool)
+  })
   n
 }
 
@@ -154,8 +160,9 @@ brass_outbox_retry <- function(ids, pool = "default") {
 #' @return `brass_outbox_prune()`: events deleted.
 #' @export
 brass_outbox_prune <- function(keep_days = 30, pool = "default") {
-  brass_execute("DELETE FROM brass_outbox WHERE status = 'done' AND processed_at < ?",
-                list(utc_text(Sys.time() - keep_days * 86400)), pool = pool)
+  all_clinics(pool, function() brass_execute(
+    "DELETE FROM brass_outbox WHERE status = 'done' AND processed_at < ?",
+    list(utc_text(Sys.time() - keep_days * 86400)), pool = pool))
 }
 
 #' Create the outbox table
@@ -185,10 +192,10 @@ outbox_claim <- function(ctx, topics, worker, stale_minutes, pool, after = 0) {
   where <- sprintf("((status = 'pending' AND available_at <= ?) OR (status = 'processing' AND claimed_at < ?)) AND id > ? AND topic IN (%s)", in_topics)
   args <- c(list(now, worker, now, stale, as.numeric(after)), as.list(topics))
   if (ctx$engine == "postgres") {
-    r <- brass_query(sprintf(
+    r <- all_clinics(pool, function() brass_query(sprintf(
       "UPDATE brass_outbox SET status = 'processing', attempts = attempts + 1, claimed_at = ?, worker = ?
        WHERE id = (SELECT id FROM brass_outbox WHERE %s ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
-       RETURNING *", where), args, pool = pool)
+       RETURNING *", where), args, pool = pool))
   } else {
     r <- brass_transaction(function() {
       e <- brass_query(sprintf("SELECT id FROM brass_outbox WHERE %s ORDER BY id LIMIT 1", where), args[-(1:2)], pool = pool)

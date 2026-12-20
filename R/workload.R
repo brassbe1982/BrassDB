@@ -108,7 +108,10 @@ brass_pool_budget <- function(app_processes, max_connections = 100L, reserved = 
   total <- sum(b) * app_processes + job_workers * job_worker_pool
   list(per_process = b, total = as.integer(total), max_connections = as.integer(max_connections),
        headroom = as.integer(max_connections - total),
-       summary = sprintf("%d app processes x (%s) + %d job workers x %d = %d of %d connections; %d left for admin and backups.",
+       summary = sprintf("%d app processes x (%s) + %d job workers x %d = %d of %d connections; %d left for admin and backups.%s",
                          app_processes, paste(names(b), b, sep = " ", collapse = ", "), job_workers, job_worker_pool,
-                         total, max_connections, max_connections - total))
+                         total, max_connections, max_connections - total,
+                         if (per_proc_total == max_per_process && floor(available / app_processes) > max_per_process)
+                           sprintf(" Each process is capped at %d on purpose: an R process runs one query at a time, so a larger pool would stay idle. For more capacity add app processes.", max_per_process)
+                         else ""))
 }

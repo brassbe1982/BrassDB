@@ -30,17 +30,41 @@ tests/testthat.R` runs its tests.
 
 | File | Holds |
 |---|---|
-| `app.R` | a bslib page with two example modules |
-| `R/db.R` | pools (interactive and report), document rules, analytics, the user |
-| `R/mod_notes.R` | a live list, a write with its audit row and outbox event |
-| `R/mod_reports.R` | a DuckDB dashboard and an Excel export as a job |
+| `app.R` | the page, built once per language, and the wiring of two example modules |
+| `_brand.yml`, `R/theme.R` | the brand; the frontier theme, the app shell with dark mode, the page cache |
+| `precompile.R`, `bslib-precompiled/` | the stylesheet, compiled at build time |
+| `R/i18n.R` | every text a user reads, in French and English; the language of a visit |
+| `R/access.R` | who the user is (a placeholder to replace) and who may open a document |
+| `R/db.R` | pools (interactive and report), document rules, analytics |
+| `R/svc_notes.R` | the rules and the SQL: a write with its audit row and outbox event, times in UTC |
+| `R/mod_notes.R` | a live list |
+| `R/mod_reports.R` | a DuckDB table and an Excel export as a job |
+| `checks/` | `start_test_app.R` starts the app on a throwaway test database; the accessibility sweep and the secrets guard are written by the frontier build |
 | `worker.R` | jobs, outbox events, audit sealing, extract refresh, document check |
-| `migrations/` | BrassDB's tables, the example table, its live trigger and clinic scope |
+| `migrations/` | BrassDB's tables, the example table, its live trigger, and the clinic scope of the example table and of documents, jobs and events |
 | `deploy/pack.R` | builds the offline install pack |
 | `tests/` | a smoke test of all of the above |
 
 Replace the `notes` example with the platform's own tables (migrations
 numbered after 0003) and modules, and `platform_user()` with its login.
+
+## The interface
+
+The theme needs BRASS's bslib frontier build. When it is installed,
+`brass_new_platform()` also writes `checks/` and compiles the stylesheet;
+after a change to `_brand.yml` or `R/theme.R`, run `Rscript precompile.R`
+again. With bslib from CRAN the platform opens as a plain Bootstrap 5 navbar
+page, for a first look only.
+
+Measured on the reference platform (one R process, a 4-core laptop): the
+first page of a new process took 8.9 s when the stylesheet was compiled at
+run time and 1.5 s with it precompiled; a page served from the per-language
+cache took 6 ms, against about 110 ms when it was built for every visit;
+the lean stylesheet is 257 KB instead of 350 KB.
+
+A visitor's language comes from `?lang=` in the address, then their earlier
+choice (a cookie), then the browser's languages, then `PLATFORM_LANG`. Add
+a language in `R/i18n.R`: its code, and one text per key.
 
 ## The audit chain
 

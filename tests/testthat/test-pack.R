@@ -7,6 +7,9 @@ make_app <- function() {
   writeLines("K=1", file.path(d, ".Renviron"))
   dir.create(file.path(d, "migrations")); writeLines("# m", file.path(d, "migrations", "0001_init.R"))
   dir.create(file.path(d, "tools")); writeLines("BrassDB::brass_job_worker(list())", file.path(d, "tools", "worker.R"))
+  dir.create(file.path(d, "checks", "out"), recursive = TRUE)
+  writeLines(c("tester", "pw"), file.path(d, "checks", ".login")); writeLines("{}", file.path(d, "checks", "out", "results.json"))
+  writeLines("# guard", file.path(d, "checks", "guard.R"))
   d
 }
 
@@ -21,6 +24,8 @@ test_that("brass_pack writes a complete pack without data or secrets", {
   expect_true("app/app.R" %in% files)
   expect_true("app/migrations/0001_init.R" %in% files)
   expect_false(any(grepl("live\\.db|caims_secret|\\.Renviron", files)))
+  expect_true("app/checks/guard.R" %in% files)
+  expect_false(any(grepl("checks/\\.login|checks/out", files)))            # the test sign-in and the sweep's results stay behind
   # every template rendered
   txt <- unlist(lapply(file.path(pack, files[!grepl("^app/", files)]), readLines, warn = FALSE))
   left <- regmatches(txt, gregexpr("\\{\\{[a-z_]+\\}\\}", txt))
@@ -68,8 +73,15 @@ test_that("TLS settings reach the native nginx config", {
   pack <- brass_pack(app, out, app = "demo", version = "2", processes = 2, download = FALSE,
                      http_port = 443, tls_cert = "/etc/ssl/demo.crt", tls_key = "/etc/ssl/demo.key")
   ng <- readLines(file.path(pack, "systemd", "nginx.conf"))
-  expect_true(any(grepl("listen 443 ssl;", ng, fixed = TRUE)))
+  expect_true(any(grepl("listen 443 ssl http2;", ng, fixed = TRUE)))
   expect_true(any(grepl("ssl_certificate /etc/ssl/demo.crt;", ng, fixed = TRUE)))
+  # over TLS: the routing cookie is Secure, and every location sends HSTS
+  expect_true(any(grepl("brass_route=$brass_route; Path=/; HttpOnly; Secure; SameSite=Lax", ng, fixed = TRUE)))
+  expect_equal(sum(grepl("Strict-Transport-Security", ng, fixed = TRUE)), sum(grepl("^\\s*location ", ng)))
+  # the Docker nginx stays plain HTTP inside the compose network
+  dk <- readLines(file.path(pack, "docker", "nginx.conf"))
+  expect_true(any(grepl("listen 80;", dk, fixed = TRUE)))
+  expect_false(any(grepl("Secure|Strict-Transport", dk)))
   expect_false(file.exists(file.path(pack, "systemd", "worker.service")))
 })
 
@@ -120,4 +132,63 @@ test_that("brass_pack works when the output path holds regular expression charac
   writeLines("x <- '{{app}}'", file.path(app, "keep.R"))
   pack2 <- brass_pack(app, out, app = "demo", version = "6", download = FALSE)
   expect_identical(readLines(file.path(pack2, "app", "keep.R")), "x <- '{{app}}'")
+})
+
+test_that("nginx caches versioned static files and never per-session files", {
+  app <- make_app()
+  out <- withr::local_tempdir()
+  pack <- brass_pack(app, out, app = "demo", version = "3", processes = 2, download = FALSE)
+  for (target in c("systemd", "docker")) {
+    ng <- readLines(file.path(pack, target, "nginx.conf"))
+    expect_false(any(grepl("{{", ng, fixed = TRUE)), info = target)
+    expect_true(any(grepl("location ^~ /session/", ng, fixed = TRUE)))
+    expect_true(any(grepl("no-store", ng, fixed = TRUE)))
+    expect_true(any(grepl("max-age=31536000, immutable", ng, fixed = TRUE)))
+    expect_true(any(grepl("max-age=3600", ng, fixed = TRUE)))
+    expect_false(any(grepl("Secure", ng)))                       # no TLS given: a Secure cookie would never be sent
+    # every location passes the host and the client address on
+    expect_equal(sum(grepl("proxy_set_header Host", ng, fixed = TRUE)), sum(grepl("^\\s*location ", ng)))
+    # the patterns pick the right addresses
+    rx <- function(i) sub("^\\s*location ~ \"(.*)\" \\{$", "\\1", grep("location ~ ", ng, value = TRUE, fixed = TRUE)[i])
+    hashed <- rx(1); versioned <- rx(2)
+    expect_true(grepl(hashed, "/bootstrap-5.3.9/bslib-70736d96151b2dc85cdc4ef163eab0e6.min.css", perl = TRUE))
+    expect_false(grepl(hashed, "/bootstrap-5.3.9/bootstrap.min.css", perl = TRUE))
+    expect_true(grepl(versioned, "/shiny-javascript-1.14.0/shiny.min.js", perl = TRUE))
+    expect_true(grepl(versioned, "/bslib-component-js-0.12.0.9014/components.min.js", perl = TRUE))
+    expect_false(grepl(versioned, "/logo.png", perl = TRUE))          # the app's own www/ files keep being checked
+    expect_false(grepl(versioned, "/custom/app.css", perl = TRUE))
+  }
+})
+
+test_that("a machine names its local tarballs once", {
+  d <- withr::local_tempdir()
+  for (f in c("BrassDB_0.9.2.tar.gz", "BrassDB_0.10.0.tar.gz", "BrassDB.enterprise_0.3.0.tar.gz", "bslib_0.12.0.9014.tar.gz", "notes.txt"))
+    writeLines("x", file.path(d, f))
+  got <- basename(brass_pack_local_packages(d))
+  expect_setequal(got, c("BrassDB_0.10.0.tar.gz", "BrassDB.enterprise_0.3.0.tar.gz", "bslib_0.12.0.9014.tar.gz"))
+  expect_gt(match("BrassDB.enterprise_0.3.0.tar.gz", got), match("BrassDB_0.10.0.tar.gz", got))
+  withr::local_envvar(BRASSDB_LOCAL_PACKAGES = paste(file.path(d, "bslib_0.12.0.9014.tar.gz"), d, sep = ";"))
+  withr::local_options(brassdb.local_packages = NULL)
+  expect_length(brass_pack_local_packages(), 3)
+  expect_equal(brass_pack_local_packages(""), character())
+  expect_error(brass_pack_local_packages(file.path(d, "missing")), class = "brassdb_config")
+})
+
+test_that("an app on the bslib frontier build is refused without the fork's tarball", {
+  app <- make_app()
+  dir.create(file.path(app, "R"))
+  writeLines(c("library(bslib)", "ui <- page_app_shell(title = 'x', theme = bs_theme_frontier())"), file.path(app, "R", "ui.R"))
+  out <- withr::local_tempdir()
+  expect_error(brass_pack(app, out, app = "demo", version = "4", download = FALSE, local_packages = character()),
+               "frontier build", class = "brassdb_config")
+  expect_false(dir.exists(file.path(out, "demo-4")))                 # nothing half-built is left behind
+  # with a bslib tarball it builds, and the tarball is in the pack
+  src <- withr::local_tempdir()
+  dir.create(file.path(src, "bslib"))
+  writeLines(c("Package: bslib", "Version: 0.12.0.9014", "Title: x"), file.path(src, "bslib", "DESCRIPTION"))
+  tb <- file.path(src, "anyname.tar.gz")
+  withr::with_dir(src, utils::tar(tb, "bslib", compression = "gzip"))
+  pack <- brass_pack(app, out, app = "demo", version = "4", download = FALSE, local_packages = tb)
+  expect_true(file.exists(file.path(pack, "r-packages", "local", "bslib_0.12.0.9014.tar.gz")))
+  expect_false("bslib" %in% readLines(file.path(pack, "r-packages", "cran.txt")))
 })

@@ -1,35 +1,34 @@
-# Example reports: a dashboard on DuckDB extracts when available (or the
-# report pool), and an Excel export that runs as a background job.
-reports_ui <- function(id) {
+# Example reports: a table on DuckDB extracts when available (or the report
+# pool), and an Excel export that runs as a background job.
+reports_ui <- function(id, lang) {
   ns <- NS(id)
   layout_columns(
-    card(card_header("Notes per day"), tableOutput(ns("per_day")), textOutput(ns("fresh"))),
-    card(card_header("Export"), actionButton(ns("export"), "Export all notes to Excel"),
+    card(card_header(tr("notes_per_day", lang)), tableOutput(ns("per_day")), textOutput(ns("fresh"))),
+    card(card_header(tr("export", lang)), actionButton(ns("export"), tr("export_all", lang)),
          uiOutput(ns("download")))
   )
 }
 
-reports_server <- function(id, user) {
+reports_server <- function(id, user, lang = platform_languages[1]) {
   moduleServer(id, function(input, output, session) {
     output$per_day <- renderTable({
       invalidateLater(60000)
-      brass_analytics("SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS notes FROM notes GROUP BY 1 ORDER BY 1 DESC LIMIT 14")
+      d <- notes_per_day()
+      names(d) <- c(tr("col_day", lang), tr("col_count", lang))
+      d
     })
     output$fresh <- renderText({
       invalidateLater(60000)
       f <- tryCatch(brass_analytics_freshness(), error = function(e) NULL)
-      if (is.null(f) || !nrow(f) || is.na(f$age_s[1])) "Live data" else sprintf("Data as of %s min ago", round(f$age_s[1] / 60))
+      if (is.null(f) || !nrow(f) || is.na(f$age_s[1])) tr("live_data", lang) else tr("data_as_of", lang, round(f$age_s[1] / 60))
     })
     job <- reactiveVal(NULL)
-    observeEvent(input$export, {
-      fmt <- if (requireNamespace("writexl", quietly = TRUE)) "xlsx" else "csv"
-      job(brass_with_actor(user, function() brass_export("SELECT * FROM notes ORDER BY id", format = fmt, name = "notes")))
-    })
+    observeEvent(input$export, job(notes_export(user)))
     output$download <- renderUI({
       req(job())
       r <- brass_export_result(job())
-      if (r$status != "done") { invalidateLater(2000); return(p("Preparing the file...")) }
-      downloadLink(session$ns("file"), paste("Download", r$file))
+      if (r$status != "done") { invalidateLater(2000); return(p(tr("preparing", lang))) }
+      downloadLink(session$ns("file"), tr("download", lang, r$file))
     })
     output$file <- downloadHandler(
       filename = function() brass_export_result(job())$file,

@@ -22,7 +22,8 @@
 #' Secrets are never in the pack: install scripts generate the passwords on
 #' the server. Files that look like data or secrets (`*.db`, `*.sqlite`,
 #' `.Renviron`, `.env`, `*secret*`, `data/`, `.git/`, `renv/library/`,
-#' `rsconnect/`) are left out of the copy of the app.
+#' `rsconnect/`, and the test sign-in and results of the checks, `checks/.login`
+#' and `checks/out/`) are left out of the copy of the app.
 #'
 #' @param app_dir Folder of the Shiny app (holding `app.R`, or `ui.R` and `server.R`).
 #' @param out_dir Folder the pack is written in, as `<app>-<version>/`.
@@ -33,7 +34,14 @@
 #' @param packages CRAN packages the app needs. `NULL`: found by scanning the
 #'   app's R files for `library()`, `require()` and `pkg::`.
 #' @param local_packages Paths of source tarballs to ship as they are (BrassDB
-#'   itself, forks such as a patched bslib). They win over CRAN versions.
+#'   itself, forks such as BRASS's bslib frontier build). They win over CRAN
+#'   versions. The default, [brass_pack_local_packages()], reads the option
+#'   `brassdb.local_packages` or `BRASSDB_LOCAL_PACKAGES`, so a build machine
+#'   names its tarballs once. An app that uses the frontier build of bslib is
+#'   refused without that tarball: CRAN's bslib would install and the app
+#'   would not start.
+#' @param max_per_process Most connections one app process may hold, passed
+#'   to [brass_pool_budget()].
 #' @param download `TRUE` to download the CRAN packages and their
 #'   dependencies into the pack now (needs internet on the build machine).
 #'   `FALSE` writes the list only (`r-packages/cran.txt`), for a later download.
@@ -52,12 +60,12 @@
 #' @return The pack folder, invisibly.
 #' @export
 brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_connections = 100L,
-                       packages = NULL, local_packages = character(), download = TRUE, worker = NULL,
+                       packages = NULL, local_packages = brass_pack_local_packages(), download = TRUE, worker = NULL,
                        http_port = 80L, tls_cert = NULL, tls_key = NULL, memory_max = "2G",
                        document_root = NULL, backup_keep_days = 14L, extra_env = character(),
                        r_version = paste(R.version$major, R.version$minor, sep = "."),
                        pg_version = "16", nginx_version = "1.27",
-                       repos = getOption("repos")) {
+                       repos = getOption("repos"), max_per_process = 12L) {
   if (!grepl("^[a-z][a-z0-9_]{1,30}$", app)) brass_abort("`app` must be a short lower-case name (letters, digits, _).", class = "brassdb_config")
   if (!grepl("^[A-Za-z0-9._-]+$", version)) brass_abort("`version` may hold letters, digits, '.', '_' and '-' only.", class = "brassdb_config")
   if (!dir.exists(app_dir)) brass_abort(paste("App folder not found:", app_dir), class = "brassdb_config")
@@ -68,7 +76,7 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   if (length(missing_tar)) brass_abort(paste("Not found:", paste(missing_tar, collapse = ", ")), class = "brassdb_config")
   processes <- as.integer(processes)
   budget <- brass_pool_budget(processes, max_connections = max_connections,
-                              job_workers = if (is.null(worker)) 0L else 1L)
+                              job_workers = if (is.null(worker)) 0L else 1L, max_per_process = max_per_process)
   pool_max <- budget$per_process[["interactive"]]
   document_root <- document_root %||% paste0("/srv/", app, "/documents")
 
@@ -98,6 +106,7 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   }
   pack_write_lines(local_files, file.path(local_dir, "ORDER"))
   needed <- unique(c(packages %||% pack_detect_packages(app_dir), "shiny", "BrassDB"))
+  pack_check_frontier(app_dir, needed, local_names, pack)
   cran <- setdiff(needed, c(local_names, pack_base_packages()))
   if (length(local_packages)) {
     # dependencies of the local tarballs come from CRAN too
@@ -111,6 +120,7 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
     unknown <- setdiff(all, rownames(db))
     if (length(unknown)) brass_abort(paste("Not on CRAN:", paste(unknown, collapse = ", "),
                                            "- give them in `local_packages`."), class = "brassdb_config")
+    pack_warn_newer_than_cran(all, db)
     utils::download.packages(all, destdir = contrib, repos = repos, type = "source", quiet = TRUE)
   }
   file.copy(file.path(tpl, "install.R"), file.path(pack, "r-packages", "install.R"))
@@ -132,10 +142,19 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
     worker_restart = if (is.null(worker)) "" else sprintf("systemctl restart %s-worker.service", app),
     extra_env = paste(sprintf("%s=%s", names(extra_env), extra_env), collapse = "\n")
   )
-  nginx_vars <- function(servers, listen, tls_block) utils::modifyList(vars, list(
-    upstream_servers = paste0("  server ", servers, ";", collapse = "\n"), listen = listen, tls_block = tls_block))
-  tls_block <- if (tls) sprintf("  ssl_certificate %s;\n  ssl_certificate_key %s;\n  ssl_protocols TLSv1.2 TLSv1.3;", tls_cert, tls_key) else ""
-  listen <- if (tls) paste(http_port, "ssl") else as.character(http_port)
+  nginx_vars <- function(servers, listen, tls_block, cookie_flags) utils::modifyList(vars, list(
+    upstream_servers = paste0("  server ", servers, ";", collapse = "\n"), listen = listen, tls_block = tls_block,
+    cookie_flags = cookie_flags, security_headers = security_headers(nzchar(tls_block))))
+  tls_block <- if (tls) sprintf(paste0("  ssl_certificate %s;\n  ssl_certificate_key %s;\n  ssl_protocols TLSv1.2 TLSv1.3;\n",
+                                       "  ssl_session_cache shared:%s_tls:10m;\n  ssl_session_timeout 1h;"), tls_cert, tls_key, app) else ""
+  # (Shiny sends nosniff on some responses: hide its copy so the header is there once)
+  security_headers <- function(tls) paste0("    proxy_hide_header X-Content-Type-Options;\n",
+                                           "    add_header X-Content-Type-Options \"nosniff\" always;",
+                                           if (tls) "\n    add_header Strict-Transport-Security \"max-age=31536000\" always;" else "")
+  # "listen ... ssl http2" is the form Ubuntu 24.04's nginx 1.24 understands
+  listen <- if (tls) paste(http_port, "ssl http2") else as.character(http_port)
+  # over TLS the routing cookie is sent on encrypted connections only
+  cookie_flags <- if (tls) "HttpOnly; Secure; SameSite=Lax" else "HttpOnly; SameSite=Lax"
 
   files <- list.files(pack, recursive = TRUE, full.names = TRUE)
   # compare paths as text with forward slashes: a Windows path is not a valid regular expression
@@ -144,8 +163,9 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   files <- files[!(startsWith(files_norm, app_root) | grepl("/r-packages/(src|local)/", files_norm))]
   for (f in files) {
     v <- if (grepl("nginx\\.conf$", f)) {
-      if (grepl("/docker/", f)) nginx_vars(paste0(services, ":3838"), "80", "")
-      else nginx_vars(paste0("127.0.0.1:", ports), listen, tls_block)
+      # the Docker nginx listens in plain HTTP inside the compose network (put TLS in front of it)
+      if (grepl("/docker/", f)) nginx_vars(paste0(services, ":3838"), "80", "", "HttpOnly; SameSite=Lax")
+      else nginx_vars(paste0("127.0.0.1:", ports), listen, tls_block, cookie_flags)
     } else vars
     pack_render(f, v)
   }
@@ -165,6 +185,72 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   invisible(pack)
 }
 
+#' Source tarballs a build machine always ships in its packs
+#'
+#' The packages that are not on CRAN (BrassDB, BRASS's bslib frontier build,
+#' BrassDB.enterprise) travel in a pack as source tarballs. Name them once
+#' per machine instead of in every call: set the option
+#' `brassdb.local_packages`, or the environment variable
+#' `BRASSDB_LOCAL_PACKAGES`, to tarball files or folders holding them,
+#' separated by `;`. When a folder (or the list) holds several versions of one
+#' package, the highest version is used.
+#'
+#' @param paths Tarball files or folders. The default reads the option, then
+#'   the environment variable.
+#' @return The tarball paths, one per package, in a safe install order
+#'   (BrassDB before BrassDB.enterprise).
+#' @export
+#' @examples
+#' brass_pack_local_packages(character())
+brass_pack_local_packages <- function(paths = getOption("brassdb.local_packages", Sys.getenv("BRASSDB_LOCAL_PACKAGES"))) {
+  paths <- trimws(unlist(strsplit(as.character(paths), ";", fixed = TRUE)))
+  paths <- paths[nzchar(paths)]
+  if (!length(paths)) return(character())
+  gone <- paths[!file.exists(paths)]
+  if (length(gone)) brass_abort(paste("Not found (brassdb.local_packages / BRASSDB_LOCAL_PACKAGES):", paste(gone, collapse = ", ")), class = "brassdb_config")
+  files <- unlist(lapply(paths, function(p) if (dir.exists(p)) list.files(p, "^[A-Za-z][A-Za-z0-9.]*_[0-9][0-9.-]*\\.tar\\.gz$", full.names = TRUE) else p))
+  if (!length(files)) return(character())
+  pkg <- sub("_.*$", "", basename(files))
+  ver <- sub("\\.tar\\.gz$", "", sub("^[^_]*_", "", basename(files)))
+  keep <- vapply(split(seq_along(files), pkg), function(i) {
+    v <- numeric_version(ver[i], strict = FALSE)
+    if (anyNA(v)) i[length(i)] else i[order(v, decreasing = TRUE)[1]]
+  }, integer(1))
+  out <- normalizePath(files[keep], winslash = "/")
+  names(out) <- NULL
+  # packages that depend on another local one install after it
+  out[order(sub("_.*$", "", basename(out)) == "BrassDB.enterprise")]
+}
+
+# An app that uses the frontier build of bslib cannot run on CRAN's bslib.
+# Refuse to build its pack without the fork's tarball, and say where it goes.
+pack_check_frontier <- function(app_dir, needed, local_names, pack) {
+  if (!"bslib" %in% needed || "bslib" %in% local_names) return(invisible())
+  files <- list.files(app_dir, pattern = "\\.[Rr]$", recursive = TRUE, full.names = TRUE)
+  files <- files[!grepl("(^|/)(renv|\\.git|tests|checks)/", files)]
+  txt <- sub("#.*$", "", unlist(lapply(files, function(f) tryCatch(readLines(f, warn = FALSE), error = function(e) character()))))
+  if (!any(grepl("\\b(bs_theme_frontier|page_app_shell|app_shell|frontier_icon|use_frontier_platform)\\s*\\(", txt))) return(invisible())
+  unlink(pack, recursive = TRUE)
+  brass_abort(paste0("This app uses BRASS's bslib frontier build, which is not on CRAN, and no bslib tarball was given: ",
+                     "the server would install CRAN's bslib and the app would not start. ",
+                     "Add the tarball (bslib_<version>.tar.gz) to `local_packages`, or name it once for this machine ",
+                     "in BRASSDB_LOCAL_PACKAGES (see ?brass_pack_local_packages)."), class = "brassdb_config")
+}
+
+# A package installed here in a newer version than CRAN's is probably a fork
+# or a development build: the pack would ship CRAN's. Say so.
+pack_warn_newer_than_cran <- function(pkgs, db) {
+  newer <- character()
+  for (p in intersect(pkgs, rownames(db))) {
+    here <- tryCatch(utils::packageVersion(p), error = function(e) NULL)
+    if (!is.null(here) && here > numeric_version(db[p, "Version"]))
+      newer <- c(newer, sprintf("%s (here %s, CRAN %s)", p, here, db[p, "Version"]))
+  }
+  if (length(newer)) warning("Installed in a newer version than CRAN's; the pack ships CRAN's unless a tarball is in `local_packages`: ",
+                             paste(newer, collapse = ", "), call. = FALSE)
+  invisible(newer)
+}
+
 pack_render <- function(file, vars) {
   txt <- sub("\\r$", "", readLines(file, warn = FALSE))
   for (k in names(vars)) txt <- gsub(paste0("{{", k, "}}"), as.character(vars[[k]]), txt, fixed = TRUE)
@@ -182,7 +268,7 @@ pack_write_lines <- function(txt, file) {
 
 pack_copy_app <- function(from, to) {
   files <- list.files(from, recursive = TRUE, all.files = TRUE, no.. = TRUE)
-  drop <- grepl("(^|/)\\.git(/|$)|(^|/)data/|(^|/)renv/library/|(^|/)rsconnect/|(^|/)\\.Rproj\\.user/", files) |
+  drop <- grepl("(^|/)\\.git(/|$)|(^|/)data/|(^|/)renv/library/|(^|/)rsconnect/|(^|/)\\.Rproj\\.user/|(^|/)checks/(out/|\\.login$)", files) |
     grepl("\\.(db|sqlite|sqlite3|db-wal|db-shm|dump)$|(^|/)\\.Renviron$|(^|/)\\.env$|secret|(^|/)\\.Rhistory$", files, ignore.case = TRUE)
   keep <- files[!drop]
   for (f in keep) {

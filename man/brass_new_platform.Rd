@@ -4,7 +4,14 @@
 \alias{brass_new_platform}
 \title{Start a new BRASS platform on BrassDB}
 \usage{
-brass_new_platform(path, name, title = name, clinics = TRUE, processes = 3L)
+brass_new_platform(
+  path,
+  name,
+  title = name,
+  clinics = TRUE,
+  processes = 3L,
+  frontier = TRUE
+)
 }
 \arguments{
 \item{path}{Folder to create. Must not exist, or be empty.}
@@ -17,6 +24,10 @@ database, logins and services.}
 \item{clinics}{Scope the platform's tables by clinic on PostgreSQL.}
 
 \item{processes}{App processes in the pack.}
+
+\item{frontier}{With BRASS's bslib frontier build installed: also write the
+\verb{checks/} folder and compile the theme's stylesheet into
+\verb{bslib-precompiled/} (a few seconds). \code{FALSE} skips both.}
 }
 \value{
 The path, invisibly.
@@ -31,10 +42,18 @@ pack. A small \code{notes} example shows each part in use; replace it with the
 platform's own tables and modules.
 }
 \details{
+The interface follows the BRASS engineering standard: the frontier theme
+from a \verb{_brand.yml}, the app shell with dark mode, a strict content
+security policy, a stylesheet compiled at build time, French and English
+from one text table, times stored in UTC, the page built once per language
+and served from memory, and modules kept apart from the services that hold
+the rules and the SQL. The theme needs BRASS's bslib frontier build; with
+bslib from CRAN the platform opens as a plain Bootstrap 5 navbar page.
+
 It runs at once on SQLite (\code{shiny::runApp(path)}), and on PostgreSQL when
 the \verb{BRASSDB_*} variables are set, as they are in a pack.
 }
 \examples{
-p <- brass_new_platform(file.path(tempdir(), "pharmacie"), "pharmacie", "Pharmacie")
+p <- brass_new_platform(file.path(tempdir(), "pharmacie"), "pharmacie", "Pharmacie", frontier = FALSE)
 list.files(p, recursive = TRUE)
 }

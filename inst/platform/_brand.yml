@@ -1,0 +1,15 @@
+# The brand of {{title}}: colors, fonts and the frontier look. Replace with
+# the customer's brand, then run precompile.R and the tests (the theme audit
+# checks every color pair against WCAG 2.2 AA).
+meta:
+  name: "{{title}}"
+color:
+  palette:
+    brass: "#8a6d1f"
+    ink: "#1d2733"
+  primary: brass
+  secondary: ink
+defaults:
+  bslib-frontier:
+    density: comfortable
+    radius: md

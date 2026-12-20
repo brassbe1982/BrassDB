@@ -78,6 +78,26 @@ brass_pack(
 )
 ```
 
+Packages that are not on CRAN travel as source tarballs. Name them once per
+build machine, as files or folders separated by `;`, and leave
+`local_packages` out:
+
+```{r}
+Sys.setenv(BRASSDB_LOCAL_PACKAGES = "D:/BRASS-tools/r-tarballs")   # or in .Renviron
+brass_pack_local_packages()    # the newest BrassDB, bslib and BrassDB.enterprise tarballs found there
+```
+
+An app that uses the frontier build of bslib is refused without its tarball,
+and a package installed in a newer version than CRAN's is reported, so a
+pack never ships CRAN's bslib by accident.
+
+nginx in the pack keeps each browser on one R process, compresses text,
+tells browsers to keep the versioned scripts and stylesheets of R packages
+for an hour and content-named files (the precompiled theme) for good, and
+never lets a per-session file be cached. With `tls_cert` and `tls_key` it
+listens with TLS and HTTP/2, sends HSTS and marks the routing cookie
+`Secure`.
+
 The folder `releases/caims-2027.02.1/` then holds everything. With Docker, run
 `docker/build-images.sh` once on a machine with internet, carry the folder to
 the server, and run `sudo docker/install.sh` there. Without Docker, on Ubuntu
