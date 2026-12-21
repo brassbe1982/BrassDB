@@ -7,15 +7,16 @@ lib <- if (length(pos) >= 2) pos[2] else .libPaths()[1]
 dir.create(lib, recursive = TRUE, showWarnings = FALSE)
 .libPaths(c(lib, .libPaths()))
 contrib <- file.path(dir, "src", "contrib")
+# file:///C:/... on Windows, file:///srv/... on Linux (file:// + "C:\\..." would be a network path)
+repo <- paste0("file:///", sub("^/+", "", normalizePath(dir, winslash = "/")))
 # Compile C/C++ sources (duckdb, RPostgres) on every core.
 if (!nzchar(Sys.getenv("MAKEFLAGS"))) Sys.setenv(MAKEFLAGS = paste0("-j", max(1L, parallel::detectCores())))
 tools::write_PACKAGES(contrib, type = "source")
-avail <- utils::available.packages(repos = paste0("file://", dir), type = "source")
+avail <- utils::available.packages(repos = repo, type = "source")
 inst <- utils::installed.packages(lib.loc = lib)
 have <- inst[, "Version"][rownames(avail)]
 need <- rownames(avail)[is.na(have) | have != avail[, "Version"]]
 if (length(need)) {
-  repo <- paste0("file://", dir)
   # Large C++ packages first, one at a time, each compiling on every core
   # (a parallel install.packages() runs each package's make with one job).
   big <- intersect(c("duckdb", "arrow"), need)
@@ -51,7 +52,7 @@ if (!"--cran-only" %in% args && file.exists(order)) for (f in readLines(order)) 
       wait <- ready_cran()
       if (!length(wait)) break
       message("Installing ", length(wait), " R packages that needed a local package: ", paste(wait, collapse = ", "))
-      utils::install.packages(wait, lib = lib, repos = paste0("file://", dir), type = "source",
+      utils::install.packages(wait, lib = lib, repos = repo, type = "source",
                               Ncpus = max(1L, parallel::detectCores() - 1L), quiet = TRUE)
     }
     message("Installing ", pkg, " ", ver)
@@ -65,7 +66,7 @@ for (round in 1:3) {
   missing <- setdiff(rownames(avail), rownames(utils::installed.packages(lib.loc = lib)))
   if (!length(missing) || cran_only) break
   message("Installing ", length(missing), " R packages that needed a local package: ", paste(missing, collapse = ", "))
-  utils::install.packages(missing, lib = lib, repos = paste0("file://", dir), type = "source",
+  utils::install.packages(missing, lib = lib, repos = repo, type = "source",
                           Ncpus = max(1L, parallel::detectCores() - 1L), quiet = TRUE)
 }
 missing <- setdiff(rownames(avail), rownames(utils::installed.packages(lib.loc = lib)))

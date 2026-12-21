@@ -1,3 +1,10 @@
+# BrassDB 0.12.3
+
+* The pack's `install.R` names its package folder as `file:///C:/...` on
+  Windows (it was `file://C:\...`, which R reads as a network path), so the
+  installer and its test also run on a Windows build machine. Linux servers
+  were not affected.
+
 # BrassDB 0.12.2
 
 Two pack fixes found by running both install targets end to end with a
