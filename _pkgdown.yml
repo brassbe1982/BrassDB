@@ -12,6 +12,7 @@ articles:
   - scale-and-pack
   - live-and-analytics
   - platform-kit
+  - ask-your-data
 reference:
 - title: Platform kit
   contents: [brass_new_platform, brass_audit_chain_setup, brass_document_policy, brass_scan_clamav, brass_export]
@@ -34,12 +35,14 @@ reference:
 - title: Backup and restore
   contents: [brass_backup, brass_check_backup, brass_restore]
 - title: Clinics
-  contents: [brass_with_clinic, brass_clinic_scope, brass_clinic_status]
+  contents: [brass_with_clinic, brass_clinic_scope, brass_core_scope, brass_clinic_status]
 - title: Documents
   contents: [brass_document_put, brass_document_setup, brass_document_reconcile, brass_document_types]
 - title: Background jobs
   contents: [brass_job_submit, brass_job_worker, brass_job_progress, brass_job_setup]
 - title: Metrics
   contents: [brass_metrics, brass_metrics_write]
+- title: Ask your data (assistant)
+  contents: [brass_chat, brass_chat_source_spec, brass_chat_check_sql, brass_chat_client, brass_chat_dictionary, brass_chat_greeting, brass_chat_setup, brass_chat_history, brass_chat_status]
 - title: Package
   contents: [BrassDB-package]
