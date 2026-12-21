@@ -28,7 +28,7 @@ The pool name.
 db <- tempfile(fileext = ".db")
 con <- brass_connect(db)
 brass_pool_for(db)
-#> [1] "sqlite:/tmp/RtmpcJNB8B/file18c522307da5.db"
+#> [1] "sqlite:/tmp/Rtmpn21d60/file18bf7fc8a57a.db"
 brass_release(con)
 brass_close_path(db)
 ```

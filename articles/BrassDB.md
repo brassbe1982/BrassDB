@@ -54,7 +54,7 @@ brass_migrate(dir)
 #> 1 19d928560dda2f994dae71cd8d9e7d0ab58de9ed9dd3702c09d87db61c4955a3
 brass_migration_status(dir)
 #>         key          file   state          applied_at
-#> 1 0001_base 0001_base.sql applied 2026-12-21 20:43:16
+#> 1 0001_base 0001_base.sql applied 2026-12-21 21:25:21
 ```
 
 Where the SQL differs between engines, write `0002_x.sqlite.sql` and
@@ -101,7 +101,7 @@ tryCatch(
 
 brass_metrics()[, c("pool", "engine", "queries", "query_ms_p95", "commits", "rollbacks")]
 #>      pool engine queries query_ms_p95 commits rollbacks
-#> 1 default sqlite      16    0.7905364       2         0
+#> 1 default sqlite      16    0.7237196       2         0
 ```
 
 [`brass_metrics_write()`](https://brassbe1982.github.io/BrassDB/reference/brass_metrics_write.md)

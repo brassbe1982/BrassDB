@@ -28,7 +28,7 @@ brass_health()
 #> [1] TRUE
 #> 
 #> $latency_ms
-#> [1] 0.9071827
+#> [1] 0.8168221
 #> 
 #> $engine
 #> [1] "sqlite"
@@ -38,9 +38,9 @@ brass_health()
 #> 
 #> $metrics
 #>      pool engine               since queries query_ms_p50 query_ms_p95
-#> 1 default sqlite 2026-12-21 20:43:06       1    0.1738071    0.1738071
+#> 1 default sqlite 2026-12-21 21:25:11       1    0.1549721    0.1549721
 #>   query_ms_max checkouts checkout_wait_ms_p95 commits rollbacks retries errors
-#> 1    0.1738071         1             0.483036       0         0       0      0
+#> 1    0.1549721         1            0.4479885       0         0       0      0
 #>   error_classes connections_free connections_taken pool_max
 #> 1                              1                 0       10
 #> 

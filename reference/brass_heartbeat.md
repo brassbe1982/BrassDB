@@ -84,11 +84,11 @@ brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
 brass_heartbeat("demo")
 brass_runtime_status()
 #>           process_id  app role          host  pid port          started_at
-#> 1 runnervmee2he:6341 demo  app runnervmee2he 6341   NA 2026-12-21 20:43:06
+#> 1 runnervmee2he:6335 demo  app runnervmee2he 6335   NA 2026-12-21 21:25:12
 #>             last_seen brassdb_version seconds_since alive queries errors
-#> 1 2026-12-21 20:43:06          0.12.5             1  TRUE       1      0
+#> 1 2026-12-21 21:25:12          0.12.5             0  TRUE       1      0
 #>   retries query_ms_p95 checkout_wait_ms_p95 connections_taken
-#> 1       0    0.8270741            0.5067468                 0
+#> 1       0    0.7994175            0.5142093                 0
 brass_runtime_prune()
 #> [1] 0
 brass_close()

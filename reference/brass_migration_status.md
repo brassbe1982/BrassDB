@@ -42,6 +42,6 @@ brass_migrate(dir)
 #> 1 fb07cbc12af91989afe17460f0145dcdb9a7d2693d146c8ce740de579b05be79
 brass_migration_status(dir)
 #>          key           file   state          applied_at
-#> 1 0001_notes 0001_notes.sql applied 2026-12-21 20:43:08
+#> 1 0001_notes 0001_notes.sql applied 2026-12-21 21:25:13
 brass_close()
 ```
