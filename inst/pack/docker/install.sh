@@ -9,7 +9,8 @@ mkdir -p /var/backups/{{app}}
 # files the long-running services mount live outside the pack folder, so the
 # next pack's upgrade does not recreate the database or nginx containers
 install -d /opt/brass/{{app}}
-cp -r docker/initdb docker/nginx.conf docker/backup.sh docker/backup-once.sh /opt/brass/{{app}}/
+cp -r docker/initdb docker/nginx.conf docker/backup.sh docker/backup-once.sh recovery /opt/brass/{{app}}/
+[ {{pitr}} = 1 ] && install -d -o 999 -g 999 -m 700 /var/backups/{{app}}/wal
 if [ ! -f docker/.env ]; then
   gen() { openssl rand -hex 24; }
   sed -e "s/@OWNER@/$(gen)/" -e "s/@APP@/$(gen)/" -e "s/@BACKUP@/$(gen)/" -e "s/@SUPER@/$(gen)/" docker/env.template > docker/.env
@@ -20,6 +21,7 @@ docker compose -f docker/compose.yaml --env-file docker/.env up -d db
 echo "Waiting for PostgreSQL..."
 until docker compose -f docker/compose.yaml --env-file docker/.env exec -T db pg_isready -U postgres >/dev/null 2>&1; do sleep 2; done
 sleep 3
+[ {{pitr}} = 1 ] && ./docker/pitr-setup.sh
 docker compose -f docker/compose.yaml --env-file docker/.env run --rm migrate
 docker compose -f docker/compose.yaml --env-file docker/.env up -d
 echo "Waiting for the app processes..."

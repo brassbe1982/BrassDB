@@ -6,6 +6,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PACK=$(pwd); VERSION={{version}}
 set -a; . /etc/{{app}}/{{app}}.env; set +a
+bash systemd/pg-settings.sh
+cp systemd/backup.service /etc/systemd/system/{{app}}-backup.service
+systemctl daemon-reload
 f=/var/backups/{{app}}/{{app}}-pre-upgrade-$VERSION-$(date -u +%Y%m%dT%H%M%SZ).dump
 PGPASSWORD="$BRASS_BACKUP_PASSWORD" pg_dump -h localhost -U {{app}}_backup -d {{app}} -Fc -f "$f"
 echo "Backup: $f"

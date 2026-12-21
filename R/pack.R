@@ -4,7 +4,8 @@
 #' server with one command and no internet: the app, every R package it needs
 #' (as source, installed from a local repository), BrassDB, PostgreSQL with
 #' least-privilege logins, `processes` R processes behind nginx with sticky
-#' sessions, an optional job worker, daily backups, and a [brass_doctor()]
+#' sessions, an optional job worker, nightly backups of the database and of
+#' the document files, optional recovery to a point in time, and a [brass_doctor()]
 #' check at the end. Upgrades back up first, migrate, and restart the app
 #' processes one at a time; a rollback script returns to the previous release.
 #'
@@ -19,8 +20,18 @@
 #' Connection budgets come from [brass_pool_budget()]: `BRASSDB_POOL_MAX` is
 #' set for every process so `processes` x pools fit `max_connections`.
 #'
+#' Backups: a `pg_dump` every night, kept `backup_keep_days` days, and a copy
+#' of new document files, both in `/var/backups/<app>`. With `pitr = TRUE`
+#' the database also archives its log (compressed) and takes a base backup
+#' every `base_backup_days` days; the newest `base_keep` are kept with the
+#' log they need, older ones are pruned, and `restore.sh "<UTC time>"` (or
+#' `restore.sh latest`) puts the database back to that moment. `offsite.sh
+#' <folder>` writes an encrypted copy for another disk. Analytics extracts
+#' are not backed up: they are rebuilt from the database
+#' (`brass_analytics_refresh(full = TRUE)`).
+#'
 #' Secrets are never in the pack: install scripts generate the passwords on
-#' the server. Files that look like data or secrets (`*.db`, `*.sqlite`,
+#' the server, and `rotate-passwords.sh` changes them later. Files that look like data or secrets (`*.db`, `*.sqlite`,
 #' `.Renviron`, `.env`, `*secret*`, `data/`, `.git/`, `renv/library/`,
 #' `rsconnect/`, and the test sign-in and results of the checks, `checks/.login`
 #' and `checks/out/`) are left out of the copy of the app.
@@ -49,10 +60,19 @@
 #'   (see [brass_job_worker()]), or `NULL` for none.
 #' @param http_port Port nginx listens on.
 #' @param tls_cert,tls_key Certificate and key paths on the server; when both
-#'   are given nginx listens with TLS on `http_port`.
+#'   are given nginx listens with TLS on `http_port` (both targets; Docker
+#'   mounts the two files into the nginx container read-only).
 #' @param memory_max Memory limit per app process (systemd `MemoryMax`).
 #' @param document_root Folder of the document store on the server (native target).
 #' @param backup_keep_days Days of daily backups kept.
+#' @param pitr `TRUE` for recovery to a point in time: log archiving, base
+#'   backups, pruning and a restore script on both targets.
+#' @param base_backup_days,base_keep Days between base backups, and how many
+#'   are kept: recovery reaches back about `base_backup_days` x
+#'   (`base_keep` - 1) days at least.
+#' @param pg_settings Named PostgreSQL settings for the server, for example
+#'   from [brass_pg_settings()]: `-c` options for the Docker database, a
+#'   `conf.d` file on the native target.
 #' @param extra_env Named character vector of extra environment settings for
 #'   the app (no secrets: those go in the server's env file after install).
 #' @param r_version,pg_version,nginx_version Image versions for the Docker target.
@@ -62,7 +82,8 @@
 brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_connections = 100L,
                        packages = NULL, local_packages = brass_pack_local_packages(), download = TRUE, worker = NULL,
                        http_port = 80L, tls_cert = NULL, tls_key = NULL, memory_max = "2G",
-                       document_root = NULL, backup_keep_days = 14L, extra_env = character(),
+                       document_root = NULL, backup_keep_days = 14L, pitr = FALSE, base_backup_days = 7L,
+                       base_keep = 2L, pg_settings = NULL, extra_env = character(),
                        r_version = paste(R.version$major, R.version$minor, sep = "."),
                        pg_version = "16", nginx_version = "1.27",
                        repos = getOption("repos"), max_per_process = 12L) {
@@ -74,6 +95,11 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   if (!is.null(worker) && !file.exists(file.path(app_dir, worker))) brass_abort(paste("Worker script not found in the app:", worker), class = "brassdb_config")
   missing_tar <- local_packages[!file.exists(local_packages)]
   if (length(missing_tar)) brass_abort(paste("Not found:", paste(missing_tar, collapse = ", ")), class = "brassdb_config")
+  if (!is.null(pg_settings) && (is.null(names(pg_settings)) || any(!grepl("^[a-z_.]+$", names(pg_settings))) ||
+                                any(grepl("['\"\n]", unlist(pg_settings)))))
+    brass_abort("`pg_settings` must be named PostgreSQL settings with plain values.", class = "brassdb_config")
+  if (isTRUE(pitr) && any(c("archive_mode", "archive_command", "wal_level") %in% names(pg_settings)))
+    brass_abort("With `pitr = TRUE` the pack sets archive_mode, archive_command and wal_level itself.", class = "brassdb_config")
   processes <- as.integer(processes)
   budget <- brass_pool_budget(processes, max_connections = max_connections,
                               job_workers = if (is.null(worker)) 0L else 1L, max_per_process = max_per_process)
@@ -84,7 +110,7 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   if (dir.exists(pack)) brass_abort(paste("Pack folder exists already:", pack), class = "brassdb_config")
   dir.create(pack, recursive = TRUE)
   tpl <- system.file("pack", package = "BrassDB")
-  for (d in c("docker", "systemd", "scripts")) file.copy(file.path(tpl, d), pack, recursive = TRUE)
+  for (d in c("docker", "systemd", "scripts", "recovery")) file.copy(file.path(tpl, d), pack, recursive = TRUE)
 
   # the app, without data or secrets
   copied <- pack_copy_app(app_dir, file.path(pack, "app"))
@@ -135,6 +161,14 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
     app = app, version = version, processes = processes, pool_max = pool_max,
     job_worker_pool = 2L, http_port = http_port, memory_max = memory_max,
     document_root = document_root, backup_keep_days = backup_keep_days,
+    pitr = if (isTRUE(pitr)) 1L else 0L, base_backup_days = as.integer(base_backup_days), base_keep = as.integer(base_keep),
+    offsite_keep = 4L,
+    pg_conf = paste(c(sprintf("# %s: PostgreSQL settings from BrassDB::brass_pack()", app),
+                      if (length(pg_settings)) sprintf("%s = '%s'", names(pg_settings), unlist(pg_settings)),
+                      if (isTRUE(pitr)) c("wal_level = 'replica'", "archive_mode = 'on'", "archive_timeout = '900'",
+                                          sprintf("archive_command = 'test ! -f /var/backups/%s/wal/%%f.gz && gzip -c %%p > /var/backups/%s/wal/%%f.gz.part && mv /var/backups/%s/wal/%%f.gz.part /var/backups/%s/wal/%%f.gz'", app, app, app, app))),
+                    collapse = "\n"),
+    worker_service = if (is.null(worker)) "" else "worker",
     r_version = r_version, pg_version = pg_version, nginx_version = nginx_version,
     max_upload_mb = 50L, ports = paste(ports, collapse = " "), unit_list = paste(units, collapse = " "),
     app_services = paste(services, collapse = " "),
@@ -168,14 +202,21 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   files <- files[!(startsWith(files_norm, app_root) | grepl("/r-packages/(src|local)/", files_norm))]
   for (f in files) {
     v <- if (grepl("nginx\\.conf$", f)) {
-      # the Docker nginx listens in plain HTTP inside the compose network (put TLS in front of it)
-      if (grepl("/docker/", f)) nginx_vars(paste0(services, ":3838"), "80", "", "HttpOnly; SameSite=Lax")
+      # the Docker nginx: TLS with the mounted certificate, or plain HTTP
+      if (grepl("/docker/", f)) {
+        if (tls) nginx_vars(paste0(services, ":3838"), "443 ssl http2",
+                            sub(tls_key, "/etc/nginx/tls/key.pem", sub(tls_cert, "/etc/nginx/tls/cert.pem", tls_block, fixed = TRUE), fixed = TRUE),
+                            cookie_flags)
+        else nginx_vars(paste0(services, ":3838"), "80", "", "HttpOnly; SameSite=Lax")
+      }
       else nginx_vars(paste0("127.0.0.1:", ports), listen, tls_block, cookie_flags)
     } else vars
     pack_render(f, v)
   }
   if (is.null(worker)) unlink(file.path(pack, "systemd", "worker.service"))
-  pack_write_lines(pack_compose(vars, services, worker, max_connections, http_port, extra_env), file.path(pack, "docker", "compose.yaml"))
+  pack_write_lines(pack_compose(vars, services, worker, max_connections, http_port, extra_env,
+                                pitr = isTRUE(pitr), pg_settings = pg_settings, tls = if (tls) c(tls_cert, tls_key)),
+                   file.path(pack, "docker", "compose.yaml"))
   dcf <- base::file(file.path(pack, "pack.dcf"), open = "wb")   # LF on every platform
   write.dcf(data.frame(App = app, Version = version, Processes = processes, PoolMaxPerProcess = pool_max,
                        MaxConnections = max_connections, Budget = budget$summary,
@@ -184,7 +225,7 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
                        AppFiles = length(copied), RPackages = length(list.files(contrib, "\\.tar\\.gz$"))),
             dcf)
   close(dcf)
-  pack_write_lines(pack_readme(vars, budget, ports, worker, tls), file.path(pack, "PACK.md"))
+  pack_write_lines(pack_readme(vars, budget, ports, worker, tls, isTRUE(pitr)), file.path(pack, "PACK.md"))
   sh <- list.files(pack, "\\.sh$", recursive = TRUE, full.names = TRUE)
   Sys.chmod(sh, "0755")
   invisible(pack)
@@ -325,7 +366,8 @@ pack_tarball_deps <- function(tarball) {
   setdiff(x[nzchar(x)], "R")
 }
 
-pack_compose <- function(v, services, worker, max_connections, http_port, extra_env = character()) {
+pack_compose <- function(v, services, worker, max_connections, http_port, extra_env = character(),
+                         pitr = FALSE, pg_settings = NULL, tls = NULL) {
   app <- v$app
   env_app <- c(
     "      BRASSDB_ENGINE: postgres", "      BRASSDB_PG_HOST: db", sprintf("      BRASSDB_PG_DB: %s", app),
@@ -336,22 +378,36 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     sprintf("      BRASS_APP_PROCESSES: \"%s\"", v$processes),
     if (length(extra_env)) sprintf("      %s: \"%s\"", names(extra_env), extra_env))
   image <- sprintf("brass/%s:%s", app, v$version)
+  # container logs rotate: 5 files of 10 MB per service, so they never fill the disk
+  logging <- c("    logging:", "      driver: json-file", "      options:", "        max-size: \"10m\"", "        max-file: \"5\"")
   app_service <- function(s) c(
-    sprintf("  %s:", s), sprintf("    image: %s", image), "    restart: unless-stopped",
+    sprintf("  %s:", s), sprintf("    image: %s", image), "    restart: unless-stopped", logging,
     "    environment:", env_app, "    volumes:", "      - documents:/documents", "      - analytics:/analytics",
     "    depends_on:", "      db:", "        condition: service_healthy")
+  # the database's settings, as -c options; with pitr the log is archived
+  # compressed to /var/backups/<app>/wal, which the backup service prunes
+  db_opts <- c(max_connections = as.character(as.integer(max_connections)), unlist(pg_settings))
+  if (pitr) db_opts <- c(db_opts, wal_level = "replica", archive_mode = "on", archive_timeout = "900",
+                         archive_command = "test ! -f /wal/%f.gz && gzip -c %p > /wal/%f.gz.part && mv /wal/%f.gz.part /wal/%f.gz")
+  db_cmd <- paste0("[\"postgres\", ", paste(sprintf("\"-c\", \"%s=%s\"", names(db_opts), gsub("\"", "\\\\\"", db_opts)), collapse = ", "), "]")
+  backup_env <- c("      BRASS_BACKUP_PASSWORD: ${BRASS_BACKUP_PASSWORD}", sprintf("      PITR: \"%d\"", as.integer(pitr)),
+                  "      PGHOST: db", sprintf("      PGUSER: %s_backup", app), "      PGPASSWORD: ${BRASS_BACKUP_PASSWORD}")
   c(sprintf("# %s %s: PostgreSQL, %d app processes, nginx, backups. Made by BrassDB::brass_pack().", app, v$version, length(services)),
     sprintf("name: %s", app), "services:",
-    "  db:", sprintf("    image: postgres:%s", v$pg_version), "    restart: unless-stopped",
-    "    environment:", "      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}", "      BRASS_OWNER_PASSWORD: ${BRASS_OWNER_PASSWORD}",
-    "      BRASS_APP_PASSWORD: ${BRASS_APP_PASSWORD}", "      BRASS_BACKUP_PASSWORD: ${BRASS_BACKUP_PASSWORD}",
-    # no WAL archiving: without base backups and pruning the archive only fills
-    # the disk (16 MB a minute). Recovery is to the newest nightly backup.
-    sprintf("    command: [\"postgres\", \"-c\", \"max_connections=%d\"]", as.integer(max_connections)),
+    "  db:", sprintf("    image: postgres:%s", v$pg_version), "    restart: unless-stopped", logging,
+    "    shm_size: 256m",   # parallel queries share memory through /dev/shm, 64 MB by default in a container
+    # used only on the very first start (creating the logins); after
+    # rotate-passwords.sh the BRASS_INIT_* copies keep this service unchanged
+    "    environment:", "      POSTGRES_PASSWORD: ${BRASS_INIT_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}",
+    "      BRASS_OWNER_PASSWORD: ${BRASS_INIT_BRASS_OWNER_PASSWORD:-${BRASS_OWNER_PASSWORD}}",
+    "      BRASS_APP_PASSWORD: ${BRASS_INIT_BRASS_APP_PASSWORD:-${BRASS_APP_PASSWORD}}",
+    "      BRASS_BACKUP_PASSWORD: ${BRASS_INIT_BRASS_BACKUP_PASSWORD:-${BRASS_BACKUP_PASSWORD}}",
+    sprintf("    command: %s", db_cmd),
     "    volumes:", "      - pgdata:/var/lib/postgresql/data", sprintf("      - /opt/brass/%s/initdb:/docker-entrypoint-initdb.d:ro", app),
+    if (pitr) sprintf("      - /var/backups/%s/wal:/wal", app),
     "    healthcheck:", "      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]", "      interval: 5s", "      timeout: 5s", "      retries: 20",
     unlist(lapply(services, app_service)),
-    if (!is.null(worker)) c("  worker:", sprintf("    image: %s", image), "    restart: unless-stopped",
+    if (!is.null(worker)) c("  worker:", sprintf("    image: %s", image), "    restart: unless-stopped", logging,
                             sprintf("    command: [\"Rscript\", \"app/%s\"]", worker),
                             "    healthcheck:", "      disable: true",   # the image's check asks the app's port, which a worker does not serve
                             "    environment:", sub("BRASSDB_POOL_MAX: .*", "BRASSDB_POOL_MAX: \"2\"", env_app),
@@ -366,19 +422,22 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     "    command: [\"Rscript\", \"scripts/doctor.R\"]",
     "    environment:", env_app, "      BRASS_BACKUP_DIR: /backups",
     "    volumes:", "      - documents:/documents", "      - analytics:/analytics", sprintf("      - /var/backups/%s:/backups:ro", app),
-    "  backup:", sprintf("    image: postgres:%s", v$pg_version), "    restart: unless-stopped",
+    "  backup:", sprintf("    image: postgres:%s", v$pg_version), "    restart: unless-stopped", logging,
     "    command: [\"/bin/sh\", \"/scripts/backup.sh\"]",
-    "    environment:", "      BRASS_BACKUP_PASSWORD: ${BRASS_BACKUP_PASSWORD}",
-    "    volumes:", sprintf("      - /opt/brass/%s/backup.sh:/scripts/backup.sh:ro", app), sprintf("      - /opt/brass/%s/backup-once.sh:/scripts/backup-once.sh:ro", app), sprintf("      - /var/backups/%s:/backups", app),
+    "    environment:", backup_env,
+    "    volumes:", sprintf("      - /opt/brass/%s/backup.sh:/scripts/backup.sh:ro", app), sprintf("      - /opt/brass/%s/backup-once.sh:/scripts/backup-once.sh:ro", app),
+    sprintf("      - /opt/brass/%s/recovery:/recovery:ro", app),
+    sprintf("      - /var/backups/%s:/backups", app), "      - documents:/documents:ro",
     "    depends_on:", "      db:", "        condition: service_healthy",
-    "  nginx:", sprintf("    image: nginx:%s", v$nginx_version), "    restart: unless-stopped",
-    "    ports:", sprintf("      - \"%d:80\"", as.integer(http_port)),
+    "  nginx:", sprintf("    image: nginx:%s", v$nginx_version), "    restart: unless-stopped", logging,
+    "    ports:", sprintf("      - \"%d:%d\"", as.integer(http_port), if (length(tls)) 443L else 80L),
     "    volumes:", sprintf("      - /opt/brass/%s/nginx.conf:/etc/nginx/conf.d/default.conf:ro", app),
+    if (length(tls)) c(sprintf("      - %s:/etc/nginx/tls/cert.pem:ro", tls[1]), sprintf("      - %s:/etc/nginx/tls/key.pem:ro", tls[2])),
     "    depends_on:", paste0("      - ", services),
     "volumes:", "  pgdata:", "  documents:", "  analytics:")
 }
 
-pack_readme <- function(v, budget, ports, worker, tls) {
+pack_readme <- function(v, budget, ports, worker, tls, pitr = FALSE) {
   c(sprintf("# %s %s install pack", v$app, v$version), "",
     sprintf("Built with BrassDB %s. %d app processes behind nginx (sticky sessions), PostgreSQL %s, daily backups%s.",
             utils::packageVersion("BrassDB"), v$processes, v$pg_version, if (!is.null(worker)) ", a job worker" else ""),
@@ -387,14 +446,27 @@ pack_readme <- function(v, budget, ports, worker, tls) {
     "1. On the build machine, once, with internet: `./docker/build-images.sh`. It writes `images.tar`.",
     "2. Copy this whole folder to the server (USB disk is fine).",
     "3. On the server: `sudo ./docker/install.sh`. It loads the images, generates passwords in `docker/.env`, creates the logins, runs migrations, starts everything and runs the doctor.",
-    sprintf("4. Open http://<server>:%s/.", v$http_port), "",
+    sprintf("4. Open %s://<server>:%s/.", if (tls) "https" else "http", v$http_port), "",
     "A pack built or copied on Windows has no executable bit on its scripts: on the server run `chmod +x docker/*.sh systemd/*.sh` once before the steps here.", "",
     "Upgrade: copy the new pack beside the old one and run `sudo ./docker/upgrade.sh <old pack folder>` from the new one: backup, migrations, then one app process at a time; the database and nginx keep running.",
     "Rollback: from the old pack, `sudo ./docker/rollback.sh <new pack folder>`.", "",
     "Packs built with BrassDB 0.11.2 or earlier archived the database log to a `wal` volume that is never emptied. After upgrading, free that space with `docker volume ls` and `docker volume rm <project>_wal`.", "",
     "## Backups and recovery", "",
-    sprintf("A full database backup is taken every night and kept %s days. Recovery is to the newest backup: work entered since then is lost. Copy the backups off the server regularly; the document store and the analytics folder are not yet in them.",
-            v$backup_keep_days), "",
+    sprintf("Every night the database is backed up with `pg_dump` (kept %s days) and new document files are copied, both to `/var/backups/%s/`.",
+            v$backup_keep_days, v$app),
+    if (pitr) c(
+      sprintf(paste("Recovery to a point in time is on: the database log is archived (compressed) to `/var/backups/%s/wal/`, a base backup is taken every %s days into `base/`,",
+                    "and the newest %s are kept with the log they need; older ones are removed. You can put the database back to any minute since the oldest kept base backup:"),
+              v$app, v$base_backup_days, v$base_keep), "",
+      "    sudo ./docker/restore.sh \"2027-01-15 14:30:00\"     # UTC; or: sudo ./systemd/restore.sh ...",
+      "    sudo ./docker/restore.sh latest                    # after a crash: up to the last moment on disk", "",
+      "The app stops during the restore; the data as it was is kept in `/var/backups/<app>/pre-restore-<time>/` until you remove it. Document files are not rolled back.")
+    else "Recovery is to the newest nightly backup: work entered since then is lost. Build the pack with `pitr = TRUE` to recover to any minute.",
+    "",
+    "Copy the backups off the server: `sudo ./recovery/offsite.sh /media/usb` writes one encrypted file (AES-256) with the newest database backup and the document files (and the newest base backup with its log when recovery to a point in time is on), and keeps the 4 newest there. The key is made on first use in `/etc/<app>/offsite.key`: keep a copy of it away from the server and the backup disk. Read a copy back: `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:offsite.key -in <file> | tar -xz`.", "",
+    "Analytics extracts are not backed up: they are rebuilt from the database by `BrassDB::brass_analytics_refresh(full = TRUE)`.", "",
+    "## Passwords", "",
+    "`sudo ./docker/rotate-passwords.sh` or `sudo ./systemd/rotate-passwords.sh` gives every database login a new password and restarts the app processes one at a time with it.", "",
     "## Install natively on Ubuntu 24.04", "",
     "1. `sudo apt-get install -y r-base r-base-dev postgresql nginx curl libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev` (from the Ubuntu archive or a local mirror).",
     "2. From this folder: `sudo ./systemd/install.sh`. R packages install from `r-packages/` with no internet.",
@@ -404,4 +476,31 @@ pack_readme <- function(v, budget, ports, worker, tls) {
     "To undo migrations too, restore the pre-upgrade backup in `/var/backups/<app>/` with `BrassDB::brass_restore()` or `pg_restore`.", "",
     "## Check", "", "`Rscript scripts/doctor.R` (native, from `/srv/<app>/current` with the env file loaded) or `docker compose -f docker/compose.yaml --env-file docker/.env run --rm doctor`.", "",
     "## Secrets", "", "Passwords are generated on the server at install time and live only in `docker/.env` or `/etc/<app>/<app>.env`. Never copy those files into a pack or into git.")
+}
+
+#' PostgreSQL memory settings for a server
+#'
+#' Starting values for the settings that matter most on a dedicated server,
+#' from its memory and connection limit: `shared_buffers` a quarter of the
+#' memory, `effective_cache_size` three quarters, `work_mem` what is left
+#' per connection (between 4 MB and 64 MB), `maintenance_work_mem` a
+#' twentieth (64 MB to 2 GB). Give the result to [brass_pack()]'s
+#' `pg_settings`, and measure before changing them further.
+#'
+#' @param memory_gb Memory for PostgreSQL on the server, in GB (all of it on
+#'   a database server; less when the app processes run there too).
+#' @param max_connections PostgreSQL `max_connections`.
+#' @return A named character vector of settings.
+#' @export
+#' @examples
+#' brass_pg_settings(16, max_connections = 100)
+brass_pg_settings <- function(memory_gb, max_connections = 100L) {
+  if (!is.numeric(memory_gb) || length(memory_gb) != 1L || memory_gb < 1)
+    brass_abort("`memory_gb` must be a number of GB, at least 1.", class = "brassdb_config")
+  mb <- memory_gb * 1024
+  clamp <- function(x, lo, hi) max(lo, min(hi, x))
+  c(shared_buffers = sprintf("%dMB", as.integer(mb / 4)),
+    effective_cache_size = sprintf("%dMB", as.integer(mb * 3 / 4)),
+    work_mem = sprintf("%dMB", as.integer(clamp(mb / 4 / max_connections, 4, 64))),
+    maintenance_work_mem = sprintf("%dMB", as.integer(clamp(mb / 20, 64, 2048))))
 }

@@ -12,8 +12,11 @@
 #' @param pool Pool name.
 #' @param migrations Folder of migrations to compare with the database, or `NULL`.
 #' @param backup_dir Folder of backups; the newest file must be younger than
-#'   `backup_max_age_hours`. `NULL` skips the check.
+#'   `backup_max_age_hours`. `NULL` skips the check. When it holds a `base`
+#'   folder (packs with recovery to a point in time), the newest base backup
+#'   must be younger than `base_backup_max_age_days`.
 #' @param backup_max_age_hours Age limit of the newest backup.
+#' @param base_backup_max_age_days Age limit of the newest base backup.
 #' @param document_store Root of the document store, or `NULL` to skip.
 #' @param app App name for the heartbeat check (see [brass_heartbeat()]), or `NULL`.
 #' @param app_processes Expected number of app processes, to check
@@ -23,6 +26,7 @@
 #'   `all(x$status != "fail")` tells a script whether to go on.
 #' @export
 brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL, backup_max_age_hours = 26,
+                         base_backup_max_age_days = 8,
                          document_store = NULL, app = NULL, app_processes = NULL) {
   ctx <- get_ctx(pool)
   out <- list()
@@ -77,7 +81,7 @@ brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL,
       failing <- !is.na(a$last_failed_time) && (is.na(a$last_archived_time) || a$last_failed_time > a$last_archived_time)
       fresh <- !is.finite(age) && up < 600   # a server started minutes ago may not have filled a segment yet
       add("wal_archive", if (failing) "fail" else if (fresh) "ok" else if (age > 60) "warn" else "ok",
-          sprintf("%s archived, %s failed, last %s; a chosen-time restore also needs a base backup (pg_basebackup)", a$archived_count, a$failed_count,
+          sprintf("%s archived, %s failed, last %s; a chosen-time restore also needs a base backup (see base_backup)", a$archived_count, a$failed_count,
                   if (is.finite(age)) sprintf("%.0f min ago", age) else "never"))
     })
   } else {
@@ -90,11 +94,25 @@ brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL,
 
   if (!is.null(backup_dir)) safely("backup", function() {
     f <- list.files(backup_dir, full.names = TRUE, recursive = TRUE)
+    # the log archive and the document copy change all day: judge the database backups
+    f <- f[!grepl("/(wal|documents|base)/", f)]
+    if (any(grepl("\\.dump$", f))) f <- f[grepl("\\.dump$", f)]
     f <- f[file.info(f)$size > 0]
     if (!length(f)) return(add("backup", "fail", paste("no backup file in", backup_dir)))
     newest <- f[which.max(file.mtime(f))]
     age <- as.numeric(difftime(Sys.time(), file.mtime(newest), units = "hours"))
     add("backup", if (age > backup_max_age_hours) "fail" else "ok", sprintf("newest %s, %.1f h old", basename(newest), age))
+    base <- list.files(file.path(backup_dir, "base"), "^[0-9TZ]+$", full.names = TRUE)
+    if (length(base)) {
+      done <- file.path(base, "finished")
+      done <- done[file.exists(done)]
+      at <- if (length(done)) max(as.POSIXct(vapply(done, function(x) readLines(x, n = 1L, warn = FALSE), ""), tz = "UTC")) else NA
+      age_d <- if (is.na(at)) Inf else as.numeric(difftime(Sys.time(), at, units = "days"))
+      add("base_backup", if (age_d > base_backup_max_age_days) "warn" else "ok",
+          if (is.finite(age_d)) sprintf("%d base backups, newest %.1f days old: recovery to any time since %s UTC",
+                                        length(done), age_d, format(min(as.POSIXct(vapply(done, function(x) readLines(x, n = 1L, warn = FALSE), ""), tz = "UTC")), "%Y-%m-%d %H:%M"))
+          else "no finished base backup")
+    }
   })
 
   if (!is.null(migrations)) safely("migrations", function() {

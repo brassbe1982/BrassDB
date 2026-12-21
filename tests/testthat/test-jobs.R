@@ -96,9 +96,12 @@ for (engine in test_engines()) {
       attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3, run_after TEXT NOT NULL, result TEXT, error TEXT, worker TEXT,
       clinic_id INTEGER, created_at TEXT NOT NULL, created_by TEXT, started_at TEXT, finished_at TEXT)", id_col(engine)))
     id <- brass_job_submit("report")
-    expect_error(brass_job_status(id), "brass_job_setup", class = "brassdb_config")
-    brass_job_setup()
+    # inside a transaction nothing is altered: the error says what to run
+    expect_error(brass_transaction(function() brass_job_status(id)), "brass_job_setup", class = "brassdb_config")
+    # outside, a login that may alter the table adds the columns itself
     expect_equal(brass_job_status(id)$cancel_requested, 0L)
+    brass_job_setup()
+    expect_equal(brass_job_status(id)$progress, NA_real_)
   })
 }
 

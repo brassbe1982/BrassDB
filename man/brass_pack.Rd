@@ -21,6 +21,10 @@ brass_pack(
   memory_max = "2G",
   document_root = NULL,
   backup_keep_days = 14L,
+  pitr = FALSE,
+  base_backup_days = 7L,
+  base_keep = 2L,
+  pg_settings = NULL,
   extra_env = character(),
   r_version = paste(R.version$major, R.version$minor, sep = "."),
   pg_version = "16",
@@ -63,13 +67,25 @@ dependencies into the pack now (needs internet on the build machine).
 \item{http_port}{Port nginx listens on.}
 
 \item{tls_cert, tls_key}{Certificate and key paths on the server; when both
-are given nginx listens with TLS on \code{http_port}.}
+are given nginx listens with TLS on \code{http_port} (both targets; Docker
+mounts the two files into the nginx container read-only).}
 
 \item{memory_max}{Memory limit per app process (systemd \code{MemoryMax}).}
 
 \item{document_root}{Folder of the document store on the server (native target).}
 
 \item{backup_keep_days}{Days of daily backups kept.}
+
+\item{pitr}{\code{TRUE} for recovery to a point in time: log archiving, base
+backups, pruning and a restore script on both targets.}
+
+\item{base_backup_days, base_keep}{Days between base backups, and how many
+are kept: recovery reaches back about \code{base_backup_days} x
+(\code{base_keep} - 1) days at least.}
+
+\item{pg_settings}{Named PostgreSQL settings for the server, for example
+from \code{\link[=brass_pg_settings]{brass_pg_settings()}}: \code{-c} options for the Docker database, a
+\code{conf.d} file on the native target.}
 
 \item{extra_env}{Named character vector of extra environment settings for
 the app (no secrets: those go in the server's env file after install).}
@@ -89,7 +105,8 @@ Produces a folder that installs the whole platform on a clean customer
 server with one command and no internet: the app, every R package it needs
 (as source, installed from a local repository), BrassDB, PostgreSQL with
 least-privilege logins, \code{processes} R processes behind nginx with sticky
-sessions, an optional job worker, daily backups, and a \code{\link[=brass_doctor]{brass_doctor()}}
+sessions, an optional job worker, nightly backups of the database and of
+the document files, optional recovery to a point in time, and a \code{\link[=brass_doctor]{brass_doctor()}}
 check at the end. Upgrades back up first, migrate, and restart the app
 processes one at a time; a rollback script returns to the previous release.
 }
@@ -107,8 +124,17 @@ packages; R packages come from the pack.
 Connection budgets come from \code{\link[=brass_pool_budget]{brass_pool_budget()}}: \code{BRASSDB_POOL_MAX} is
 set for every process so \code{processes} x pools fit \code{max_connections}.
 
+Backups: a \code{pg_dump} every night, kept \code{backup_keep_days} days, and a copy
+of new document files, both in \verb{/var/backups/<app>}. With \code{pitr = TRUE}
+the database also archives its log (compressed) and takes a base backup
+every \code{base_backup_days} days; the newest \code{base_keep} are kept with the
+log they need, older ones are pruned, and \verb{restore.sh "<UTC time>"} (or
+\verb{restore.sh latest}) puts the database back to that moment. \verb{offsite.sh <folder>} writes an encrypted copy for another disk. Analytics extracts
+are not backed up: they are rebuilt from the database
+(\code{brass_analytics_refresh(full = TRUE)}).
+
 Secrets are never in the pack: install scripts generate the passwords on
-the server. Files that look like data or secrets (\verb{*.db}, \verb{*.sqlite},
+the server, and \code{rotate-passwords.sh} changes them later. Files that look like data or secrets (\verb{*.db}, \verb{*.sqlite},
 \code{.Renviron}, \code{.env}, \verb{*secret*}, \verb{data/}, \verb{.git/}, \verb{renv/library/},
 \verb{rsconnect/}, and the test sign-in and results of the checks, \code{checks/.login}
 and \verb{checks/out/}) are left out of the copy of the app.

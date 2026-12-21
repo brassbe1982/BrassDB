@@ -1,3 +1,77 @@
+# BrassDB 0.12.0
+
+Release B of the gap review of 21 December 2026: recovery, backups and
+operations.
+
+## Recovery and backups
+
+* `brass_pack(pitr = TRUE)`: recovery to a point in time on both targets.
+  The database archives its log compressed to `/var/backups/<app>/wal`, a
+  base backup is taken every `base_backup_days` days (default 7), the newest
+  `base_keep` (default 2) are kept with the log they need and older files
+  are pruned, so the archive cannot fill the disk. `docker/restore.sh` and
+  `systemd/restore.sh` take a UTC time, or `latest` after a crash; the data
+  as it was is kept aside, and a new base backup is taken at the end. Tested
+  in Docker: rows deleted after the chosen second came back, and after a
+  killed database nothing written to disk was lost. Off by default (D21).
+* The nightly backup also copies new document files
+  (`/var/backups/<app>/documents`). `recovery/offsite.sh <folder>` writes an
+  AES-256 encrypted copy of the newest backups for another disk.
+* `brass_doctor()` judges the nightly database backup apart from the log
+  archive and the document copy, and reports base backups (`base_backup`)
+  and how far back a restore can go.
+
+## Packs
+
+* TLS on the Docker target too: with `tls_cert` and `tls_key`, nginx in the
+  container listens with TLS, the files are mounted read-only.
+* Container logs rotate (5 files of 10 MB per service); the database
+  container gets 256 MB of shared memory for parallel queries.
+* `pg_settings` sets PostgreSQL settings (`-c` options in Docker, a
+  `conf.d` file natively); `brass_pg_settings(memory_gb, max_connections)`
+  gives starting values.
+* `rotate-passwords.sh` on both targets: new passwords for every database
+  login, then a rolling restart. The database service is left untouched.
+* Docker upgrades recreate the database, backup or nginx service only when
+  its settings changed in the new pack.
+* The platform template has a migration `0005_brassdb_0_12.R`. Platforms
+  made with an older BrassDB: copy it into their `migrations/` folder.
+
+## Data
+
+* `brass_bulk_insert()` loads a data frame in one transaction with COPY on
+  PostgreSQL (about 230,000 rows a second, 4 times multi-row INSERT and 650
+  times row by row, `bench/bulk_insert.csv`), and with INSERT in chunks on
+  tables under row-level security, where PostgreSQL refuses COPY.
+* A connection lost under a query (server restart, network cut, killed
+  backend) is classed `brassdb_connection`, not `brassdb_sql`, and a read is
+  tried once more on a new connection. Writes are never retried.
+* Incremental analytics refreshes drop rows that were deleted in the
+  database (`deletes = FALSE` skips that for append-only tables).
+  `brass_analytics_check()` compares extracts with their tables; the doctor
+  runs its count part (`extract_rows`).
+
+## Jobs
+
+* `brass_job_progress(fraction, message)` inside a job records progress
+  and a heartbeat; `brass_job_status()` shows them.
+* `brass_job_cancel()` also stops a running job: the job sees it at its
+  next `brass_job_progress()` call and ends as `cancelled`.
+* `brass_job_recover()` no longer re-queues a long job whose worker is
+  alive: on PostgreSQL each running job holds an advisory lock, on SQLite
+  the worker's process is checked. Stale is judged from the last heartbeat.
+* The new columns are added on first use where the login may alter the
+  table, or by `brass_job_setup()`.
+
+## Audit
+
+* Audit rows record the pool's clinic (`clinic_id`) when the audit table
+  has that column. `brass_audit_setup()` adds it to existing tables, with an
+  index on `(clinic_id, timestamp)`; sealed hash chains still verify.
+* Document stores, reads, deletes, purges and refusals by the access rule
+  are audited (`document_stored`, `document_read`, `document_deleted`,
+  `document_purged`, `document_refused`).
+
 # BrassDB 0.11.3
 
 Fixes from the gap review of 21 December 2026.

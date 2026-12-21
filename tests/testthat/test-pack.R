@@ -48,7 +48,7 @@ test_that("brass_pack writes a complete pack without data or secrets", {
   # no log archive that nothing prunes and nothing can replay
   expect_false(any(grepl("archive_mode|/wal", compose)))
   expect_false(any(grepl("^  wal:$", compose)))
-  expect_true(any(grepl("Recovery is to the newest backup", readLines(file.path(pack, "PACK.md")), fixed = TRUE)))
+  expect_true(any(grepl("Recovery is to the newest nightly backup", readLines(file.path(pack, "PACK.md")), fixed = TRUE)))
   expect_true(any(grepl("DEMO_MODE: \"on\"", compose, fixed = TRUE)))
   ng <- readLines(file.path(pack, "systemd", "nginx.conf"))
   expect_equal(sum(grepl("server 127\\.0\\.0\\.1:383[89]|server 127\\.0\\.0\\.1:3840", ng)), 3L)
@@ -89,10 +89,13 @@ test_that("TLS settings reach the native nginx config", {
   # over TLS: the routing cookie is Secure, and every location sends HSTS
   expect_true(any(grepl("brass_route=$brass_route; Path=/; HttpOnly; Secure; SameSite=Lax", ng, fixed = TRUE)))
   expect_equal(sum(grepl("Strict-Transport-Security", ng, fixed = TRUE)), sum(grepl("^\\s*location ", ng)))
-  # the Docker nginx stays plain HTTP inside the compose network
+  # the Docker nginx serves TLS too, with the certificate mounted read-only
   dk <- readLines(file.path(pack, "docker", "nginx.conf"))
-  expect_true(any(grepl("listen 80;", dk, fixed = TRUE)))
-  expect_false(any(grepl("Secure|Strict-Transport", dk)))
+  expect_true(any(grepl("listen 443 ssl http2;", dk, fixed = TRUE)))
+  expect_true(any(grepl("ssl_certificate_key /etc/nginx/tls/key.pem;", dk, fixed = TRUE)))
+  expect_true(any(grepl("HttpOnly; Secure; SameSite=Lax", dk, fixed = TRUE)))
+  cmp <- readLines(file.path(pack, "docker", "compose.yaml"))
+  expect_true(any(grepl("/etc/ssl/demo.key:/etc/nginx/tls/key.pem:ro", cmp, fixed = TRUE)))
   expect_false(file.exists(file.path(pack, "systemd", "worker.service")))
 })
 
@@ -212,4 +215,58 @@ test_that("an app on the bslib frontier build is refused without the fork's tarb
   pack <- brass_pack(app, out, app = "demo", version = "4", download = FALSE, local_packages = tb)
   expect_true(file.exists(file.path(pack, "r-packages", "local", "bslib_0.12.0.9014.tar.gz")))
   expect_false("bslib" %in% readLines(file.path(pack, "r-packages", "cran.txt")))
+})
+
+test_that("a pack with recovery to a point in time, TLS and database settings wires them into both targets", {
+  app <- make_app()
+  out <- withr::local_tempdir()
+  cert <- file.path(out, "cert.pem"); key <- file.path(out, "key.pem")
+  pack <- brass_pack(app, out, app = "demo", version = "2.0.0", processes = 2, download = FALSE,
+                     tls_cert = "/etc/ssl/demo/cert.pem", tls_key = "/etc/ssl/demo/key.pem", http_port = 8443,
+                     pitr = TRUE, base_backup_days = 3, base_keep = 3, pg_settings = brass_pg_settings(8, 100))
+  files <- list.files(pack, recursive = TRUE, all.files = TRUE)
+  txt <- unlist(lapply(file.path(pack, files[!grepl("^app/", files)]), readLines, warn = FALSE))
+  expect_length(unlist(regmatches(txt, gregexpr("\\{\\{[a-z_]+\\}\\}", txt))), 0)
+  cmp <- readLines(file.path(pack, "docker", "compose.yaml"))
+  db <- cmp[grep("^    command: \\[\"postgres\"", cmp)]
+  expect_match(db, "archive_mode=on", fixed = TRUE); expect_match(db, "wal_level=replica", fixed = TRUE)
+  expect_match(db, "shared_buffers=2048MB", fixed = TRUE)
+  expect_true(any(grepl("- /var/backups/demo/wal:/wal", cmp, fixed = TRUE)))
+  expect_true(any(grepl("PITR: \"1\"", cmp, fixed = TRUE)))
+  expect_true(any(grepl("- documents:/documents:ro", cmp, fixed = TRUE)))
+  expect_true(any(grepl("\"8443:443\"", cmp, fixed = TRUE)))
+  expect_true(any(grepl("/etc/ssl/demo/cert.pem:/etc/nginx/tls/cert.pem:ro", cmp, fixed = TRUE)))
+  expect_equal(sum(grepl("max-size: \"10m\"", cmp, fixed = TRUE)), 5L)   # db, app1, app2, backup, nginx
+  ng <- readLines(file.path(pack, "docker", "nginx.conf"))
+  expect_true(any(grepl("listen 443 ssl http2;", ng, fixed = TRUE)))
+  expect_true(any(grepl("ssl_certificate /etc/nginx/tls/cert.pem;", ng, fixed = TRUE)))
+  expect_true(any(grepl("Strict-Transport-Security", ng, fixed = TRUE)))
+  pgc <- readLines(file.path(pack, "systemd", "postgresql.conf"))
+  expect_true(any(grepl("^archive_command = 'test ! -f /var/backups/demo/wal/%f.gz", pgc)))
+  expect_true(any(grepl("^shared_buffers = '2048MB'$", pgc)))
+  for (f in c("docker/restore.sh", "systemd/restore.sh", "docker/rotate-passwords.sh", "systemd/rotate-passwords.sh",
+              "docker/pitr-setup.sh", "recovery/basebackup.sh", "recovery/pitr-restore.sh", "recovery/offsite.sh",
+              "recovery/documents-backup.sh"))
+    expect_true(f %in% files, info = f)
+  expect_true(any(grepl("KEEP=\\$\\{KEEP:-3\\}", readLines(file.path(pack, "recovery", "basebackup.sh")))))
+  expect_true(any(grepl("-mtime -3", readLines(file.path(pack, "docker", "backup.sh")), fixed = TRUE)))
+  md <- readLines(file.path(pack, "PACK.md"))
+  expect_true(any(grepl("Recovery to a point in time is on", md, fixed = TRUE)))
+  expect_true(any(grepl("https://<server>:8443/", md, fixed = TRUE)))
+  # every script parses
+  if (nzchar(Sys.which("bash"))) for (f in grep("\\.sh$", files, value = TRUE))
+    expect_equal(system2("bash", c("-n", shQuote(file.path(pack, f))), stdout = FALSE, stderr = FALSE), 0L, info = f)
+  # settings that would break the archive are refused
+  expect_error(brass_pack(app, out, app = "demo", version = "2.0.1", download = FALSE, pitr = TRUE,
+                          pg_settings = c(archive_mode = "off")), class = "brassdb_config")
+  expect_error(brass_pack(app, out, app = "demo", version = "2.0.2", download = FALSE,
+                          pg_settings = c(work_mem = "4MB'; DROP")), class = "brassdb_config")
+})
+
+test_that("brass_pg_settings scales with memory and connections", {
+  s <- brass_pg_settings(16, 100)
+  expect_equal(unname(s[c("shared_buffers", "effective_cache_size", "work_mem", "maintenance_work_mem")]),
+               c("4096MB", "12288MB", "40MB", "819MB"))
+  expect_equal(unname(brass_pg_settings(2, 500)["work_mem"]), "4MB")
+  expect_error(brass_pg_settings(0), class = "brassdb_config")
 })

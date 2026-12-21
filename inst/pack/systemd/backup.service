@@ -1,8 +1,6 @@
 [Unit]
-Description={{app}} database backup (pg_dump as {{app}}_backup)
+Description={{app}} backup (database, document files, base backup when on)
 
 [Service]
 Type=oneshot
-User={{app}}
-EnvironmentFile=/etc/{{app}}/{{app}}.env
-ExecStart=/bin/sh -c 'f=/var/backups/{{app}}/{{app}}-daily-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).dump; PGPASSWORD="$BRASS_BACKUP_PASSWORD" pg_dump -h localhost -U {{app}}_backup -d {{app}} -Fc -f "$f.part" && mv "$f.part" "$f"; find /var/backups/{{app}} -name "*.dump" -mtime +{{backup_keep_days}} -delete'
+ExecStart=/bin/bash /opt/brass/{{app}}/backup.sh

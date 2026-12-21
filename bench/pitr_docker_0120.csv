@@ -1,0 +1,10 @@
+step,result,detail
+pack,ok,"brass_pack(pitr = TRUE, pg_settings = brass_pg_settings(2, 100)) on postgres:16; db command has archive_mode/wal_level/archive_command, shm_size 256m"
+first base backup,ok,"backup service: nightly dump + base backup 20261221T132127Z (base.tar.gz with its log, backup_manifest, finished) within 15 s of start"
+log archive,ok,"compressed segments in /var/backups/<app>/wal (000000010000000000000002.gz ...), pruning keeps the log of the oldest kept base backup"
+restore to a chosen second,ok,"600 rows; 500 deleted after target time; docker/restore.sh '<target>' --yes: 600 rows back, timeline 2, recovery settings reset, new base backup; 17 s"
+restore latest after a crash,ok,"50 rows inserted in a segment not yet archived; docker kill db; restore.sh latest: 650 of 650 rows (unarchived log reused from the old data folder)"
+password rotation,ok,"rotate-passwords.sh: 4 logins changed, old app password refused, new one works, backup works, app restarted healthy; database service config unchanged (no restart) after two rotations"
+upgrade change detection,ok,"compose config hash vs running container: unchanged db/backup/nginx -> kept; db setting edited -> recreated"
+native PG16 restore core,ok,"recovery/pitr-restore.sh on a local PostgreSQL 16 cluster: point-in-time to the second (1001 rows, delete undone)"
+systemd target,not run,"no systemd in the cloud container: same recovery scripts, units and conf.d settings checked by bash -n and the pack tests only"

@@ -19,6 +19,7 @@ dpkg -s r-base-dev libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev >/dev/nu
 id -u {{app}} >/dev/null 2>&1 || useradd --system --home /srv/{{app}} --shell /usr/sbin/nologin {{app}}
 install -d -o {{app}} -g {{app}} /srv/{{app}}/releases /srv/{{app}}/library /var/backups/{{app}} {{document_root}} /srv/{{app}}/analytics
 install -d -m 750 -o root -g {{app}} /etc/{{app}}
+bash systemd/pg-settings.sh
 
 if [ ! -f /etc/{{app}}/{{app}}.env ]; then
   gen() { openssl rand -hex 24; }

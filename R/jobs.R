@@ -224,8 +224,13 @@ job_add_columns <- function(pool) {
 job_columns <- function(pool) {
   if (isTRUE(get_ctx(pool)$job_columns)) return(invisible(TRUE))
   have <- tolower(brass_with_connection(function(con) DBI::dbListFields(con, "brass_jobs"), pool = pool))
-  if (length(setdiff(names(job_new_columns), have)))
-    brass_abort("brass_jobs lacks the columns of BrassDB 0.12.0: run brass_job_setup() once (on PostgreSQL as the table owner).", class = "brassdb_config")
+  if (length(setdiff(names(job_new_columns), have))) {
+    # add them when this login may (SQLite, or the table's owner); never
+    # inside a transaction, where a refused ALTER would abort it
+    added <- is.null(get_ctx(pool)$tx_con) && !inherits(try(job_add_columns(pool), silent = TRUE), "try-error")
+    if (!added)
+      brass_abort("brass_jobs lacks the columns of BrassDB 0.12.0: run brass_job_setup() once (on PostgreSQL as the table owner, from a migration).", class = "brassdb_config")
+  }
   ctx <- get_ctx(pool); ctx$job_columns <- TRUE
   invisible(TRUE)
 }

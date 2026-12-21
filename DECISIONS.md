@@ -78,6 +78,11 @@ Source: "BrassDB development plan" (Claude Doc), approved by BRASS on
   largest CAIMS table holds a few hundred rows; the first clinic has one site.
   None is met, so DuckDB stays a suggested package, unused.
 - Re-check at each new customer site and every six months of production data.
+- Superseded 2026-12-19 by D11-D14: the owner asked for analytics in the
+  one pack, so phase 8 built it (BrassDB 0.8.0: `brass_analytics()`, Parquet
+  extracts on DuckDB, PostgreSQL report pool as fallback) before any trigger
+  was met. 0.12.0 carries deletions into the extracts and checks them
+  against their tables (`brass_analytics_check()`).
 
 ## Standing rules (from the plan)
 
@@ -100,11 +105,22 @@ Source: "BrassDB development plan" (Claude Doc), approved by BRASS on
 |---|---|---|---|
 | RPostgres 1.5.0 | A needed capability its public functions cannot reach, shown by a benchmark | LISTEN/NOTIFY (`postgresWaitForNotify()`), COPY (`dbWriteTable()`), statement timeouts and interrupts are all public. Pooled queries take 0.7-0.8 ms; PostgreSQL p99 under 45 ms at 250 virtual users (phase 4). | Not met |
 | RSQLite 3.54.1 | A customer requires offline operation | the first clinic runs on a server at the clinic (D3 outcome); no offline requirement. | Not met |
-| duckdb 2.0.1 | A function that must run inside DuckDB | Phase 6 not triggered (D6); DuckDB unused. | Not met |
+| duckdb 2.0.1 | A function that must run inside DuckDB | Used since 0.8.0 through its public R API only (extracts, views, `COPY ... TO parquet`, settings such as `allowed_directories` and `lock_configuration` for the assistant's reader in 0.11.3). Nothing needs code inside DuckDB. | Not met |
 | pool 1.0.5 | Wrapping pool cannot deliver backpressure or the metrics | BrassDB wraps it with a bounded checkout wait (`checkout_timeout`, classed `brassdb_pool_exhausted`), per-pool metrics (`brass_metrics()`) and a private `later` loop; all delivered on top of the public API. | Not met |
 | DBI 1.4.0 | Never forked | BrassDB stays DBI-compliant. | - |
 
 - Re-check: at each new customer, when a gate's trigger appears, and before 1.0.
+- Re-checked 2026-12-21 for 0.12.0: still no fork. COPY bulk loading was
+  built on RPostgres' public `dbAppendTable(copy = TRUE)`
+  (`brass_bulk_insert()`, about 230,000 rows a second against 52,000 for
+  multi-row INSERT, `bench/bulk_insert.csv`); under row-level security
+  PostgreSQL refuses COPY FROM, so those tables fall back to INSERT in
+  chunks. Offline operation (RSQLite gate) has no customer yet, so change
+  sets for offline sync are not built. The DuckDB PostgreSQL extension
+  ("Quack" in the plan, scanning PostgreSQL from DuckDB without R in
+  between) was not evaluated: extracts through R meet the measured needs
+  (D14), and it would need an extension download at run time, which the
+  offline pack avoids. Re-evaluate when an extract refresh takes too long.
 
 ## D8. Package name and CRAN readiness (phase 7)
 
@@ -262,3 +278,24 @@ Source: "BrassDB development plan" (Claude Doc), approved by BRASS on
 ## Fork gates
 
 None opened (D7). See the plan's "Differentiation roadmap for each dependency".
+
+## D21. Recovery to a point in time is a pack option, nightly backups stay the default
+
+- Recorded: 2026-12-21 (0.12.0). `brass_pack(pitr = TRUE)` archives the
+  database log compressed, takes a base backup every `base_backup_days`
+  days, keeps `base_keep` of them with the log they need and prunes the
+  rest, and gives both targets a `restore.sh "<UTC time>" | latest` script.
+  Proven in Docker (bench/pitr_docker_0120.csv) and on a local PostgreSQL 16
+  cluster; the systemd target was not run end to end (no systemd in the
+  build container).
+- Off by default until the owner sets the clinic's recovery point
+  objective: with it off, recovery is to the newest nightly backup (up to a
+  day of work lost). Turning it on costs disk for the log (small when idle,
+  compressed) and one base backup per period.
+- 0.11.2's archiving (16 MB a minute, never pruned, nothing to replay it
+  with) was removed in 0.11.3; this replaces it with a complete chain.
+- Document files are copied every night (new files only, they never
+  change); analytics extracts are not backed up because
+  `brass_analytics_refresh(full = TRUE)` rebuilds them from the database.
+  `recovery/offsite.sh` writes an AES-256 encrypted copy for another disk;
+  its key stays in `/etc/<app>/offsite.key` and must be kept elsewhere too.

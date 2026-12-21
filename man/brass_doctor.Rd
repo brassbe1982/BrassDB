@@ -9,6 +9,7 @@ brass_doctor(
   migrations = NULL,
   backup_dir = NULL,
   backup_max_age_hours = 26,
+  base_backup_max_age_days = 8,
   document_store = NULL,
   app = NULL,
   app_processes = NULL
@@ -20,9 +21,13 @@ brass_doctor(
 \item{migrations}{Folder of migrations to compare with the database, or \code{NULL}.}
 
 \item{backup_dir}{Folder of backups; the newest file must be younger than
-\code{backup_max_age_hours}. \code{NULL} skips the check.}
+\code{backup_max_age_hours}. \code{NULL} skips the check. When it holds a \code{base}
+folder (packs with recovery to a point in time), the newest base backup
+must be younger than \code{base_backup_max_age_days}.}
 
 \item{backup_max_age_hours}{Age limit of the newest backup.}
+
+\item{base_backup_max_age_days}{Age limit of the newest base backup.}
 
 \item{document_store}{Root of the document store, or \code{NULL} to skip.}
 

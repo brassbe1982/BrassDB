@@ -18,11 +18,11 @@ reference:
 - title: Live data and analytics
   contents: [brass_emit, brass_outbox_setup, brass_watch_table, brass_analytics_setup]
 - title: Scale and deployment
-  contents: [brass_lock, brass_next_number, brass_scan_serial_patterns, brass_workload_pools, brass_pool_budget, brass_heartbeat, brass_doctor, brass_pack]
+  contents: [brass_lock, brass_next_number, brass_scan_serial_patterns, brass_workload_pools, brass_pool_budget, brass_heartbeat, brass_doctor, brass_pack, brass_pack_local_packages, brass_pg_settings]
 - title: Pools and configuration
   contents: [brass_config, brass_pool, brass_pools, brass_pool_for, brass_close, brass_close_path, brass_engine, brass_engines, brass_health]
 - title: Queries and transactions
-  contents: [brass_query, brass_insert, brass_upsert, brass_transaction, brass_with_connection, brass_ident]
+  contents: [brass_query, brass_insert, brass_upsert, brass_bulk_insert, brass_transaction, brass_with_connection, brass_ident]
 - title: Moving an existing app (transition API)
   contents: [brass_connect, brass_with_transaction, brass_open_connections, brass_sqlite_sql, brass_install_sqlite_compat, brass_drop_redirected]
 - title: Portable SQL
@@ -38,7 +38,7 @@ reference:
 - title: Documents
   contents: [brass_document_put, brass_document_setup, brass_document_reconcile, brass_document_types]
 - title: Background jobs
-  contents: [brass_job_submit, brass_job_worker, brass_job_setup]
+  contents: [brass_job_submit, brass_job_worker, brass_job_progress, brass_job_setup]
 - title: Metrics
   contents: [brass_metrics, brass_metrics_write]
 - title: Package
