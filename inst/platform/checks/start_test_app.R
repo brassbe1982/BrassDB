@@ -11,7 +11,15 @@ brass_migrate("migrations")
 source("R/svc_notes.R")
 for (txt in c("Première note d'exemple", "Second example note"))
   notes_add(list(username = "check", roles = "staff"), txt)
+# With a sign-in (BrassDB.enterprise): a full-access test account for this
+# throwaway database, its name and password on two lines in checks/.login
+# (git-ignored), where the checks read them.
+source("R/access.R")
+if (platform_enterprise) {
+  pw <- paste("check", paste(sample(c(letters, 0:9), 20, TRUE), collapse = ""), "account")
+  BrassDB.enterprise::brass_user_create("check.admin", pw, roles = "admin", by = "checks")
+  writeLines(c("check.admin", pw), "checks/.login")
+  Sys.setenv(PLATFORM_MFA_ROLES = "")   # the checks sign in without a phone, on this throwaway database only
+}
 brass_close()
-# When the platform has a sign-in: create a full-access test account here and
-# write its name and password on two lines in checks/.login (git-ignored).
 shiny::runApp(".", port = port, launch.browser = FALSE)

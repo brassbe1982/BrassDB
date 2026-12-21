@@ -1,3 +1,35 @@
+# BrassDB 0.12.1
+
+Release C of the gap review of 21 December 2026, BrassDB's side: platforms
+made with `brass_new_platform()` sign in with BrassDB.enterprise.
+
+* `brass_new_platform(enterprise = NA)`: when BrassDB.enterprise is
+  installed (or `enterprise = TRUE`), the platform signs people in with it.
+  The sign-in screen covers the page until someone has signed in, and the
+  modules start only then; the session survives a page reload; a person
+  sees the Users, Audit log, Retention and Operations screens only with
+  their permission; the worker runs the operations runner that feeds the
+  cockpit and sends alerts (webhook, e-mail, or a file);
+  `migrations/0006_enterprise.R` sets up the tables, the app login's rights
+  and five starting roles; `admin.R create-admin <name>` makes the first
+  administrator. Checked in a browser: sign-in, password change, reload,
+  sign-out, French and English.
+* Without BrassDB.enterprise the placeholder no longer trusts whoever opens
+  the page on a server: on PostgreSQL it needs a signing-in reverse proxy
+  named by `PLATFORM_TRUSTED_USER_HEADER`, else it refuses everyone.
+* Packs make `BRASSDB_SECRET_KEY` (the key that encrypts authenticator
+  secrets) at install, and add it on upgrade to packs made before; rotation
+  leaves it alone. `PACK.md` says to keep a copy with the off-site key.
+* `brass_pack()` installs your own packages after those they need (BrassDB
+  before BrassDB.enterprise), whatever order they were given in.
+* The Docker image and the systemd prerequisites include `libsodium-dev`,
+  which the password hashing of BrassDB.enterprise (the `sodium` package)
+  needs to build. Found by building the Docker pack of a platform with
+  sign-in.
+* `deploy/pack.R` of a platform with sign-in adds BrassDB.enterprise,
+  sodium and qrcode, and stops when the BrassDB.enterprise tarball is
+  missing.
+
 # BrassDB 0.12.0
 
 Release B of the gap review of 21 December 2026: recovery, backups and

@@ -124,6 +124,7 @@ brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_conne
   local_dir <- file.path(pack, "r-packages", "local")
   dir.create(local_dir)
   local_names <- local_files <- character()
+  local_packages <- pack_local_order(local_packages)
   for (tb in local_packages) {
     d <- pack_tarball_desc(tb)
     f <- sprintf("%s_%s.tar.gz", d[["Package"]], d[["Version"]])
@@ -359,6 +360,21 @@ pack_tarball_desc <- function(tarball) {
   read.dcf(file.path(tmp, desc), fields = c("Package", "Version", "Depends", "Imports", "LinkingTo"))[1, ]
 }
 
+# Own packages in an order that installs each one after those it needs
+# (BrassDB before BrassDB.enterprise), whatever order they were given in.
+pack_local_order <- function(tarballs) {
+  if (length(tarballs) < 2) return(tarballs)
+  names <- vapply(tarballs, function(t) pack_tarball_desc(t)[["Package"]], "")
+  deps <- lapply(tarballs, function(t) intersect(pack_tarball_deps(t), names))
+  out <- integer()
+  while (length(out) < length(tarballs)) {
+    ready <- setdiff(which(vapply(deps, function(d) all(d %in% names[out]), TRUE)), out)
+    if (!length(ready)) ready <- setdiff(seq_along(tarballs), out)[1]     # a cycle: keep the given order
+    out <- c(out, ready[1])
+  }
+  unname(tarballs[out])
+}
+
 pack_tarball_deps <- function(tarball) {
   d <- pack_tarball_desc(tarball)[c("Depends", "Imports", "LinkingTo")]
   x <- unlist(strsplit(paste(stats::na.omit(as.vector(d)), collapse = ","), ","))
@@ -376,6 +392,7 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     sprintf("      BRASSDB_POOL_MAX: \"%s\"", v$pool_max), "      BRASSDB_DOCUMENT_ROOT: /documents",
     "      BRASSDB_ANALYTICS_DIR: /analytics",
     sprintf("      BRASS_APP_PROCESSES: \"%s\"", v$processes),
+    "      BRASSDB_SECRET_KEY: ${BRASSDB_SECRET_KEY:-}",
     if (length(extra_env)) sprintf("      %s: \"%s\"", names(extra_env), extra_env))
   image <- sprintf("brass/%s:%s", app, v$version)
   # container logs rotate: 5 files of 10 MB per service, so they never fill the disk
@@ -467,8 +484,10 @@ pack_readme <- function(v, budget, ports, worker, tls, pitr = FALSE) {
     "Analytics extracts are not backed up: they are rebuilt from the database by `BrassDB::brass_analytics_refresh(full = TRUE)`.", "",
     "## Passwords", "",
     "`sudo ./docker/rotate-passwords.sh` or `sudo ./systemd/rotate-passwords.sh` gives every database login a new password and restarts the app processes one at a time with it.", "",
+    "`BRASSDB_SECRET_KEY` in `docker/.env` (or `/etc/<app>/<app>.env`) encrypts the authenticator secrets of BrassDB.enterprise. Rotation leaves it as it is. Keep a copy of it with the off-site backup key: a database restored on a new server without it makes every user set up the authenticator again. To change it, use `BrassDB.enterprise::brass_secret_rekey()`.", "",
+    "A platform that signs in with BrassDB.enterprise has no user at first: make the first administrator with `app/admin.R create-admin <name>` (see the top of that file).", "",
     "## Install natively on Ubuntu 24.04", "",
-    "1. `sudo apt-get install -y r-base r-base-dev postgresql nginx curl libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev` (from the Ubuntu archive or a local mirror).",
+    "1. `sudo apt-get install -y r-base r-base-dev postgresql nginx curl libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev libsodium-dev` (from the Ubuntu archive or a local mirror).",
     "2. From this folder: `sudo ./systemd/install.sh`. R packages install from `r-packages/` with no internet.",
     sprintf("3. App processes: `systemctl status %s.target`; ports %s on 127.0.0.1; nginx on port %s%s.",
             v$app, paste(ports, collapse = ", "), v$http_port, if (tls) " with TLS" else ""),

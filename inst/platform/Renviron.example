@@ -13,3 +13,13 @@
 # PLATFORM_ASSISTANT=on
 # BRASSDB_CHAT_CLIENT=posit
 # ANTHROPIC_API_KEY=
+# Sign-in without BrassDB.enterprise: the header a signing-in reverse proxy sets.
+# PLATFORM_TRUSTED_USER_HEADER=X-Remote-User
+# BrassDB.enterprise: roles that need an authenticator code (default admin).
+# PLATFORM_MFA_ROLES=admin,operator
+# BrassDB.enterprise: key for authenticator secrets (Rscript admin.R secret-key); the pack makes one.
+# BRASSDB_SECRET_KEY=
+# Alerts of the operations runner (worker.R): a webhook, or e-mail; else data/alerts.log.
+# PLATFORM_ALERT_WEBHOOK=
+# PLATFORM_ALERT_SMTP=smtps://mail.example.org
+# PLATFORM_ALERT_EMAIL=it@example.org

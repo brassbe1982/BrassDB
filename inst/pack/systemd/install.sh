@@ -13,8 +13,8 @@ need nginx nginx
 need openssl openssl
 need curl curl
 # R packages build from source: compilers and headers
-dpkg -s r-base-dev libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev >/dev/null 2>&1 || {
-  echo "Missing build packages. Install: apt-get install -y r-base-dev libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev"; exit 1; }
+dpkg -s r-base-dev libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev libsodium-dev >/dev/null 2>&1 || {
+  echo "Missing build packages. Install: apt-get install -y r-base-dev libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev libsodium-dev"; exit 1; }
 
 id -u {{app}} >/dev/null 2>&1 || useradd --system --home /srv/{{app}} --shell /usr/sbin/nologin {{app}}
 install -d -o {{app}} -g {{app}} /srv/{{app}}/releases /srv/{{app}}/library /var/backups/{{app}} {{document_root}} /srv/{{app}}/analytics
@@ -40,6 +40,7 @@ BRASSDB_DOCUMENT_ROOT={{document_root}}
 BRASSDB_ANALYTICS_DIR=/srv/{{app}}/analytics
 BRASS_BACKUP_DIR=/var/backups/{{app}}
 BRASS_APP_PROCESSES={{processes}}
+BRASSDB_SECRET_KEY=$(openssl rand -hex 32)
 {{extra_env}}
 ENV
   chmod 640 /etc/{{app}}/{{app}}.env; chown root:{{app}} /etc/{{app}}/{{app}}.env

@@ -1,7 +1,9 @@
 test_that("a new platform is written with its parts and placeholders filled", {
   p <- file.path(withr::local_tempdir(), "pharma")
-  brass_new_platform(p, "pharma", "Pharmacie Centrale", frontier = FALSE)
+  brass_new_platform(p, "pharma", "Pharmacie Centrale", enterprise = FALSE, frontier = FALSE)
   f <- list.files(p, recursive = TRUE, all.files = TRUE)
+  expect_true("platform_enterprise <- FALSE" %in% readLines(file.path(p, "R", "access.R")))
+  expect_true(all(c("admin.R", "migrations/0006_enterprise.R") %in% f))
   for (x in c("app.R", "worker.R", "R/db.R", "R/mod_notes.R", "R/mod_reports.R", "migrations/0001_brass_core.R",
               "deploy/pack.R", "tests/testthat/test-platform.R", ".gitignore", "README.md", "VERSION",
               "_brand.yml", "precompile.R", "R/theme.R", "R/i18n.R", "R/access.R", "R/svc_notes.R", ".Renviron.example",
@@ -29,21 +31,24 @@ test_that("a new platform is written with its parts and placeholders filled", {
   expect_false(any(grepl("brass_clinic_scope(", readLines(file.path(q, "migrations", "0003_notes_live_and_scope.R")), fixed = TRUE)))
 })
 
-test_that("the new platform's own tests pass on SQLite", {
+test_that("the new platform's own tests pass on SQLite, with and without BrassDB.enterprise", {
   skip_on_cran()
   skip_if_not_installed("callr"); skip_if_not_installed("bslib"); skip_if_not_installed("shiny")
-  p <- file.path(withr::local_tempdir(), "pharma")
-  brass_new_platform(p, "pharma")
-  out <- callr::rscript(file.path(p, "tests", "testthat.R"), wd = p, show = FALSE, fail_on_status = FALSE)
-  expect_equal(out$status, 0, info = out$stderr)
-  expect_match(out$stdout, "FAIL 0")
+  for (ent in c(FALSE, if (nzchar(system.file(package = "BrassDB.enterprise"))) TRUE)) {
+    p <- file.path(withr::local_tempdir(), "pharma")
+    brass_new_platform(p, "pharma", enterprise = ent)
+    out <- callr::rscript(file.path(p, "tests", "testthat.R"), wd = p, show = FALSE, fail_on_status = FALSE)
+    expect_equal(out$status, 0, info = paste(ent, out$stderr))
+    expect_match(out$stdout, "FAIL 0")
+  }
 })
 
 test_that("[postgres] the platform's migrations give the app login clinic scoping and a sealed audit log", {
   skip_on_cran()
   skip_if(!"postgres" %in% test_engines(), "PostgreSQL not configured")
   p <- file.path(withr::local_tempdir(), "pharma")
-  brass_new_platform(p, "pharma", frontier = FALSE)
+  ent <- nzchar(system.file(package = "BrassDB.enterprise"))
+  brass_new_platform(p, "pharma", enterprise = ent, frontier = FALSE)
   tag <- paste(sample(letters, 6, TRUE), collapse = "")
   owner <- paste0("pf", tag, "_owner"); app <- paste0("pf", tag, "_app"); schema <- paste0("pf", tag)
   pg_admin(sprintf("CREATE ROLE %s LOGIN PASSWORD 'ownerpw'", owner))
@@ -67,6 +72,13 @@ test_that("[postgres] the platform's migrations give the app login clinic scopin
   # the assistant's role reads the notes and nothing else
   expect_true(brass_query("SELECT has_table_privilege(?, 'notes', 'SELECT') AS s", list(ask), pool = "owner")$s)
   expect_false(brass_query("SELECT has_table_privilege(?, 'notes', 'INSERT') AS s", list(ask), pool = "owner")$s)
+  if (ent) {
+    # the sign-in tables of BrassDB.enterprise: the app signs people in, never rewrites the login history
+    priv <- function(t, p) brass_query("SELECT has_table_privilege(?, ?, ?) AS s", list(app, t, p), pool = "owner")$s
+    expect_true(priv("brass_users", "UPDATE")); expect_true(priv("brass_logins", "INSERT")); expect_false(priv("brass_logins", "DELETE"))
+    expect_true(priv("brass_legal_holds", "INSERT")); expect_false(priv("brass_retention_log", "UPDATE"))
+    expect_true("operator" %in% brass_query("SELECT name FROM brass_roles", pool = "owner")$name)
+  }
   for (cl in 1:2) {
     nm <- paste0("c", cl)
     brass_pool(conf(app, "apppw", clinic = cl), name = nm); withr::defer(brass_close(nm))
@@ -79,7 +91,7 @@ test_that("[postgres] the platform's migrations give the app login clinic scopin
   }
   expect_equal(brass_query("SELECT body FROM notes", pool = "c1")$body, "note of clinic 1")
   expect_equal(brass_query("SELECT body FROM notes", pool = "c2")$body, "note of clinic 2")
-  expect_equal(brass_audit_seal(pool = "c1")$sealed, 2L)
+  expect_gte(brass_audit_seal(pool = "c1")$sealed, 2L)   # the notes, and the roles the migrations set up
   expect_true(brass_audit_verify(pool = "c1")$ok)
   expect_error(brass_execute("DELETE FROM brass_audit_log", pool = "c1"))
   expect_equal(brass_outbox_dispatch(list("note.added" = function(p, e) TRUE), pool = "c1")$done, 2L)

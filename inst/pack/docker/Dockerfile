@@ -1,7 +1,7 @@
 # {{app}} {{version}} app image, built by build-images.sh on the build machine.
 FROM rocker/r-ver:{{r_version}}
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      libpq-dev libssl-dev libcurl4-openssl-dev libxml2-dev zlib1g-dev libuv1-dev postgresql-client curl \
+      libpq-dev libssl-dev libcurl4-openssl-dev libxml2-dev zlib1g-dev libuv1-dev libsodium-dev postgresql-client curl \
     && rm -rf /var/lib/apt/lists/*
 # CRAN packages first: this layer is reused while their versions stay the same,
 # so a new app or BrassDB release does not compile duckdb or RPostgres again.

@@ -6,6 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 OLD=${1:?give the folder of the installed pack}
 cp "$OLD/docker/.env" docker/.env
+# packs before BrassDB 0.12.1 had no key for authenticator secrets
+grep -q '^BRASSDB_SECRET_KEY=.' docker/.env || echo "BRASSDB_SECRET_KEY=$(openssl rand -hex 32)" >> docker/.env
 [ -f images.tar ] && docker load -i images.tar
 C="docker compose -f docker/compose.yaml --env-file docker/.env"
 mkdir -p /var/backups/{{app}}

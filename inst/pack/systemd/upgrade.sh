@@ -5,6 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PACK=$(pwd); VERSION={{version}}
+# packs before BrassDB 0.12.1 had no key for authenticator secrets
+grep -q '^BRASSDB_SECRET_KEY=.' /etc/{{app}}/{{app}}.env || echo "BRASSDB_SECRET_KEY=$(openssl rand -hex 32)" >> /etc/{{app}}/{{app}}.env
 set -a; . /etc/{{app}}/{{app}}.env; set +a
 bash systemd/pg-settings.sh
 cp systemd/backup.service /etc/systemd/system/{{app}}-backup.service

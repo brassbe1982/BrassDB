@@ -21,18 +21,25 @@ app_theme <- if (platform_frontier) {
   bslib::bs_theme(version = 5)
 }
 
-platform_icon <- function(name) if (platform_frontier) bslib::frontier_icon(name) else NULL
+platform_icon <- function(name) if (platform_frontier) tryCatch(bslib::frontier_icon(name), error = function(e) NULL) else NULL
 
-platform_page <- function(..., title, lang) {
+# The sign-in screen covers the page until someone has signed in (R/access.R).
+app_theme <- bslib::bs_add_rules(app_theme, "
+.platform-gate { position: fixed; inset: 0; z-index: 2000; overflow-y: auto; padding: 4rem 1rem;
+                 background: var(--bs-body-bg); }
+.platform-gate .brass-login { max-width: 26rem; margin: 0 auto; }")
+
+platform_page <- function(..., title, lang, account = NULL, gate = NULL) {
   switcher <- platform_lang_links(lang)   # R/i18n.R
-  if (platform_frontier) {
+  page <- if (platform_frontier) {
     bslib::page_app_shell(
       ..., title = title, id = "nav", theme = app_theme, lang = lang,
-      header = tagList(switcher, bslib::input_dark_mode(id = "color_mode", persist = TRUE)))
+      header = tagList(account, switcher, bslib::input_dark_mode(id = "color_mode", persist = TRUE)))
   } else {
     bslib::page_navbar(..., title = title, id = "nav", theme = app_theme, lang = lang,
-                       bslib::nav_spacer(), bslib::nav_item(switcher))
+                       bslib::nav_spacer(), if (!is.null(account)) bslib::nav_item(account), bslib::nav_item(switcher))
   }
+  if (is.null(gate)) page else tagList(gate, page)
 }
 
 # The UI function Shiny calls for every visit. It renders the page of each

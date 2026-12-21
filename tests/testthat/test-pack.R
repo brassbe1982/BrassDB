@@ -117,6 +117,26 @@ test_that("local tarballs are renamed to Package_Version in the pack", {
   expect_false("mypkg" %in% readLines(file.path(pack, "r-packages", "cran.txt")))
 })
 
+test_that("own packages install after those they need, whatever order they were given in, and the pack keeps a secret key", {
+  app <- make_app()
+  src <- withr::local_tempdir()
+  mk <- function(name, imports) {
+    dir.create(file.path(src, name))
+    writeLines(c(paste("Package:", name), "Version: 1.0", "Title: x", paste("Imports:", imports)), file.path(src, name, "DESCRIPTION"))
+    tb <- file.path(src, paste0(name, ".tar.gz")); withr::with_dir(src, utils::tar(basename(tb), name, compression = "gzip")); tb
+  }
+  base <- mk("basepkg", "jsonlite"); top <- mk("toppkg", "basepkg, jsonlite"); mid <- mk("midpkg", "basepkg")
+  expect_identical(basename(BrassDB:::pack_local_order(c(top, mid, base))), c("basepkg.tar.gz", "toppkg.tar.gz", "midpkg.tar.gz"))
+  pack <- brass_pack(app, withr::local_tempdir(), app = "demo", version = "3", download = FALSE, local_packages = c(top, base))
+  expect_identical(readLines(file.path(pack, "r-packages", "local", "ORDER")), c("basepkg_1.0.tar.gz", "toppkg_1.0.tar.gz"))
+  expect_true(any(grepl("BRASSDB_SECRET_KEY=@SECRET@", readLines(file.path(pack, "docker", "env.template")), fixed = TRUE)))
+  expect_true(any(grepl("@SECRET@/$(openssl rand -hex 32)", readLines(file.path(pack, "docker", "install.sh")), fixed = TRUE)))
+  expect_true(any(grepl("BRASSDB_SECRET_KEY: ${BRASSDB_SECRET_KEY:-}", readLines(file.path(pack, "docker", "compose.yaml")), fixed = TRUE)))
+  expect_true(any(grepl("^grep -q '\\^BRASSDB_SECRET_KEY=", readLines(file.path(pack, "docker", "upgrade.sh")))))
+  expect_true(any(grepl("BRASSDB_SECRET_KEY=$(openssl rand -hex 32)", readLines(file.path(pack, "systemd", "install.sh")), fixed = TRUE)))
+  expect_true(any(grepl("BRASSDB_SECRET_KEY", readLines(file.path(pack, "systemd", "upgrade.sh")), fixed = TRUE)))
+})
+
 test_that("apps that use brass_analytics() get duckdb in their pack", {
   d <- withr::local_tempdir()
   writeLines(c("library(shiny)", "r <- brass_analytics('SELECT 1')"), file.path(d, "app.R"))

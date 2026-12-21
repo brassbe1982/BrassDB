@@ -27,7 +27,14 @@ platform_texts <- list(
   nav_ask       = c(fr = "Interroger les données", en = "Ask the data"),
   ask_title     = c(fr = "Assistant", en = "Assistant"),
   ask_sql       = c(fr = "Requête SQL utilisée", en = "SQL query used"),
-  ask_all_rows  = c(fr = "Toutes les lignes", en = "All rows")
+  ask_all_rows  = c(fr = "Toutes les lignes", en = "All rows"),
+  nav_users     = c(fr = "Utilisateurs", en = "Users"),
+  nav_audit     = c(fr = "Journal d'audit", en = "Audit log"),
+  nav_retention = c(fr = "Conservation", en = "Retention"),
+  nav_cockpit   = c(fr = "Exploitation", en = "Operations"),
+  sign_out      = c(fr = "Se déconnecter", en = "Sign out"),
+  no_sign_in    = c(fr = "Aucune connexion n'est configurée sur ce serveur : installez BrassDB.enterprise ou un proxy qui identifie les utilisateurs (PLATFORM_TRUSTED_USER_HEADER).",
+                    en = "No sign-in is set up on this server: install BrassDB.enterprise, or a proxy that signs users in (PLATFORM_TRUSTED_USER_HEADER).")
 )
 
 # The text of `key` in `lang`; `...` fills %s places.

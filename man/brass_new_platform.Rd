@@ -10,6 +10,7 @@ brass_new_platform(
   title = name,
   clinics = TRUE,
   processes = 3L,
+  enterprise = NA,
   frontier = TRUE
 )
 }
@@ -24,6 +25,13 @@ database, logins and services.}
 \item{clinics}{Scope the platform's tables by clinic on PostgreSQL.}
 
 \item{processes}{App processes in the pack.}
+
+\item{enterprise}{Sign in with BrassDB.enterprise: users, roles,
+permissions, authenticator codes, a session kept across a page reload,
+the administration screens (users, audit log, retention) and the
+operations cockpit, fed by the worker. \code{NA} (the default) when it is
+installed. Without it, the platform trusts a reverse proxy's header
+(\code{PLATFORM_TRUSTED_USER_HEADER}) or opens only on a developer's machine.}
 
 \item{frontier}{With BRASS's bslib frontier build installed: also write the
 \verb{checks/} folder and compile the theme's stylesheet into
@@ -51,7 +59,8 @@ the rules and the SQL. The theme needs BRASS's bslib frontier build; with
 bslib from CRAN the platform opens as a plain Bootstrap 5 navbar page.
 
 It runs at once on SQLite (\code{shiny::runApp(path)}), and on PostgreSQL when
-the \verb{BRASSDB_*} variables are set, as they are in a pack.
+the \verb{BRASSDB_*} variables are set, as they are in a pack. With
+BrassDB.enterprise, make the first administrator with \verb{Rscript admin.R create-admin <name>} in the platform's folder.
 }
 \examples{
 p <- brass_new_platform(file.path(tempdir(), "pharmacie"), "pharmacie", "Pharmacie",

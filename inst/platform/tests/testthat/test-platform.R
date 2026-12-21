@@ -20,7 +20,7 @@ test_that("the platform migrates, records, audits, seals and exports", {
   stored <- as.POSIXct(note$created_at, tz = "UTC", format = "%Y-%m-%d %H:%M:%S")
   expect_lt(abs(as.numeric(difftime(Sys.time(), stored, units = "secs"))), 120)
   expect_error(notes_add(list(username = "tester"), "   "))
-  expect_equal(brass_audit_seal()$sealed, 1L)
+  expect_gte(brass_audit_seal()$sealed, 1L)   # the note, and the roles set up by the migrations
   expect_true(brass_audit_verify()$ok)
   job <- brass_export("SELECT * FROM notes", format = "csv", name = "notes")
   brass_job_worker(list(brass_export = brass_export_handler()), idle_exit = 0)
@@ -58,4 +58,36 @@ test_that("the brand's colors pass WCAG 2.2 AA and the stylesheet is compiled", 
   expect_no_error(bs_theme_audit(app_theme, error = TRUE))
   skip_if(!dir.exists(file.path(root, "bslib-precompiled")), "run precompile.R")
   expect_gte(length(list.files(file.path(root, "bslib-precompiled"), "\\.min\\.css$")), 1)
+})
+
+test_that("without BrassDB.enterprise the page opens on a developer's machine only, or behind a proxy that signs in", {
+  local_access <- function(engine = "", header = "") withr::local_envvar(BRASSDB_ENGINE = engine, PLATFORM_TRUSTED_USER_HEADER = header, .local_envir = parent.frame())
+  session <- list(user = NULL, request = list(HTTP_X_REMOTE_USER = "awa"))
+  local_access(); expect_false(is.null(platform_user(session)))
+  local_access("postgres"); expect_null(platform_user(session))                      # a server never trusts whoever opens the page
+  local_access("postgres", "X-Remote-User"); expect_equal(platform_user(session)$username, "awa")
+  expect_null(platform_user(list(request = list())))
+})
+
+test_that("with BrassDB.enterprise: roles from the migration, sign-in, and the admin screens by permission", {
+  skip_if(!platform_enterprise, "made without BrassDB.enterprise")
+  brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+  on.exit(brass_close(), add = TRUE)
+  options(brassdb.document_root = tempfile("store"))
+  brass_migrate(file.path(root, "migrations"))
+  expect_true(all(c("admin", "staff", "operator", "dpo", "auditor") %in% BrassDB.enterprise::brass_roles()$name))
+  pw <- "une phrase assez longue pour le test"
+  BrassDB.enterprise::brass_user_create("chef", pw, roles = "admin")
+  BrassDB.enterprise::brass_user_create("agent", pw, roles = "staff")
+  signed <- NULL
+  testServer(function(id) moduleServer(id, function(input, output, session) { s <- platform_sign_in(session, "fr"); signed <<- s }), {
+    expect_null(signed$user())
+    session$setInputs(`login-username` = "agent", `login-password` = pw, `login-submit` = 1)
+    expect_equal(signed$user()$username, "agent")
+    expect_false(platform_can(signed$user(), platform_permissions[["users"]]))
+    expect_false(platform_can(signed$user(), platform_permissions[["cockpit"]]))
+  })
+  chef <- BrassDB.enterprise:::user_object(BrassDB.enterprise:::get_user("chef", "default"), "default")
+  for (p in platform_permissions) expect_true(platform_can(chef, p), info = p)
+  expect_length(platform_admin_panels("fr"), 4)
 })

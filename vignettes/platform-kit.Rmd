@@ -40,13 +40,30 @@ tests/testthat.R` runs its tests.
 | `R/mod_notes.R` | a live list |
 | `R/mod_reports.R` | a DuckDB table and an Excel export as a job |
 | `checks/` | `start_test_app.R` starts the app on a throwaway test database; the accessibility sweep and the secrets guard are written by the frontier build |
-| `worker.R` | jobs, outbox events, audit sealing, extract refresh, document check |
+| `R/access.R`, `admin.R` | sign-in: BrassDB.enterprise's users, roles and screens, or a signing-in proxy; the first administrator |
+| `worker.R` | jobs, outbox events, audit sealing, extract refresh, document check, and the operations runner with BrassDB.enterprise |
 | `migrations/` | BrassDB's tables, the example table, its live trigger, and the clinic scope of the example table and of documents, jobs and events |
 | `deploy/pack.R` | builds the offline install pack |
 | `tests/` | a smoke test of all of the above |
 
 Replace the `notes` example with the platform's own tables (migrations
-numbered after 0003) and modules, and `platform_user()` with its login.
+numbered after 0006) and modules.
+
+## Sign-in
+
+With BrassDB.enterprise installed, `brass_new_platform()` makes a platform
+that signs people in with it (`enterprise = NA`, the default, means "when it
+is installed"). The sign-in screen covers the page until someone has signed
+in, and the modules start only then; a page reload keeps the session; the
+Users, Audit log, Retention and Operations screens are shown to those who
+hold their permission; the worker feeds the cockpit and sends alerts. Make
+the first administrator with `Rscript admin.R create-admin <name>`; the
+enterprise package's vignette "Administrator guide" goes on from there.
+
+Without it, a server (PostgreSQL) refuses everyone unless a reverse proxy
+that signs people in passes the user name in the header named by
+`PLATFORM_TRUSTED_USER_HEADER`. On a developer's machine (SQLite) the page
+opens for the developer.
 
 ## The interface
 
@@ -118,5 +135,6 @@ system("Rscript deploy/pack.R 0.1.0 ../BrassDB_0.9.0.tar.gz")
 ```
 
 The pack installs on a clean server with Docker Compose or systemd, as in
-the vignette "Scaling an app and shipping it as one pack". The operations
-cockpit for running it is in the separate BrassDB.enterprise package.
+the vignette "Scaling an app and shipping it as one pack". A platform that
+signs in with BrassDB.enterprise needs its tarball too:
+`Rscript deploy/pack.R 0.1.0 ../BrassDB_x.y.z.tar.gz ../BrassDB.enterprise_x.y.z.tar.gz`.

@@ -13,7 +13,7 @@ cp -r docker/initdb docker/nginx.conf docker/backup.sh docker/backup-once.sh rec
 [ {{pitr}} = 1 ] && install -d -o 999 -g 999 -m 700 /var/backups/{{app}}/wal
 if [ ! -f docker/.env ]; then
   gen() { openssl rand -hex 24; }
-  sed -e "s/@OWNER@/$(gen)/" -e "s/@APP@/$(gen)/" -e "s/@BACKUP@/$(gen)/" -e "s/@SUPER@/$(gen)/" docker/env.template > docker/.env
+  sed -e "s/@OWNER@/$(gen)/" -e "s/@APP@/$(gen)/" -e "s/@BACKUP@/$(gen)/" -e "s/@SUPER@/$(gen)/" -e "s/@SECRET@/$(openssl rand -hex 32)/" docker/env.template > docker/.env
   chmod 600 docker/.env
   echo "Passwords written to $PACK/docker/.env (keep it safe, keep it out of git)."
 fi
