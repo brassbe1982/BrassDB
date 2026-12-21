@@ -190,7 +190,7 @@ file, and the file wins over environment variables.
 cfg <- brass_config("sqlite", path = tempfile(fileext = ".db"))
 cfg
 #> <brass_config> sqlite 
-#>   path                            /tmp/RtmpnEBRX3/file19ad9d63787.db
+#>   path                            /tmp/RtmpDGWt1G/file19af417baae3.db
 #>   host                            localhost
 #>   port                            5432
 #>   pool_min                        1

@@ -35,8 +35,8 @@ file <- tempfile(fileext = ".sql")
 brass_write_schema(brass_translate_schema(), file)
 cat(readLines(file), sep = "\n")
 #> -- PostgreSQL schema translated from SQLite by BrassDB::brass_translate_schema()
-#> -- Source: file19ad50639b80.db
-#> -- Generated: 2026-12-21 20:21 UTC
+#> -- Source: file19af42b218b8.db
+#> -- Generated: 2026-12-21 20:30 UTC
 #> -- Review every note below before using this as a migration.
 #> --
 #> -- REVIEW NOTES

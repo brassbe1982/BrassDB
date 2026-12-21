@@ -1,5 +1,27 @@
 # Changelog
 
+## BrassDB 0.12.5
+
+Fixes found by the first checks on GitHub Actions and on Windows, before
+the first CRAN submission.
+
+- [`brass_connect()`](https://brassbe1982.github.io/BrassDB/reference/brass_connect.md)
+  and
+  [`brass_pool_for()`](https://brassbe1982.github.io/BrassDB/reference/brass_pool_for.md)
+  give a SQLite file the same pool whether or not the file exists yet.
+  On Windows,
+  [`normalizePath()`](https://rdrr.io/r/base/normalizePath.html) expands
+  short folder names such as `RUNNER~1` only for paths that exist, so
+  the first call before the file was created opened a second pool on the
+  same file: “database is locked”, and a helper inside a transaction did
+  not get the transaction’s connection.
+- Tests: the dialect test compares with the database’s own today
+  (SQLite’s is in UTC) instead of the computer’s local date; the
+  generated platform’s test skips without the ‘brand.yml’ package; the
+  shell syntax check of the pack scripts runs only on Unix.
+- GitHub Actions starts the PostgreSQL server at the same major version
+  as the runner’s `pg_dump`.
+
 ## BrassDB 0.12.4
 
 First release for CRAN.

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">BrassDB</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.4</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.5</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -34,6 +34,14 @@
       <small>Source: <a href="https://github.com/brassbe1982/BrassDB/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.12.5" id="brassdb-0125">BrassDB 0.12.5<a class="anchor" aria-label="anchor" href="#brassdb-0125"></a></h2>
+<p>Fixes found by the first checks on GitHub Actions and on Windows, before the first CRAN submission.</p>
+<ul><li>
+<code><a href="../reference/brass_connect.html">brass_connect()</a></code> and <code><a href="../reference/brass_pool_for.html">brass_pool_for()</a></code> give a SQLite file the same pool whether or not the file exists yet. On Windows, <code><a href="https://rdrr.io/r/base/normalizePath.html" class="external-link">normalizePath()</a></code> expands short folder names such as <code>RUNNER~1</code> only for paths that exist, so the first call before the file was created opened a second pool on the same file: “database is locked”, and a helper inside a transaction did not get the transaction’s connection.</li>
+<li>Tests: the dialect test compares with the database’s own today (SQLite’s is in UTC) instead of the computer’s local date; the generated platform’s test skips without the ‘brand.yml’ package; the shell syntax check of the pack scripts runs only on Unix.</li>
+<li>GitHub Actions starts the PostgreSQL server at the same major version as the runner’s <code>pg_dump</code>.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.12.4" id="brassdb-0124">BrassDB 0.12.4<a class="anchor" aria-label="anchor" href="#brassdb-0124"></a></h2>
 <p>First release for CRAN.</p>

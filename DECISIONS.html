@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="index.html">BrassDB</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.4</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.5</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -37,7 +37,7 @@
 <div id="brassdb-decisions" class="section level1">
 
 <p>Each decision records what was decided, when, by whom, and why. A fork of any dependency needs its own entry here, with the evidence, before work starts (development plan, “Rules for any fork”).</p>
-<p>Source: “BrassDB development plan” (Claude Doc), approved by BRASS on 2026-12-18 with all four recommendations accepted.</p>
+<p>Source: “BrassDB development plan”, approved by BRASS on 2026-12-18 with all four recommendations accepted.</p>
 <div class="section level2">
 <h2 id="d1-postgresql-driver-rpostgres-not-rpostgresql">D1. PostgreSQL driver: RPostgres, not RPostgreSQL<a class="anchor" aria-label="anchor" href="#d1-postgresql-driver-rpostgres-not-rpostgresql"></a></h2>
 <ul><li>Decided: 2026-12-18, by BRASS.</li>
@@ -67,7 +67,7 @@
 </ul></div>
 <div class="section level2">
 <h2 id="d3-outcome-postgresql-on-a-server-at-the-clinic">D3 outcome. PostgreSQL on a server at the clinic<a class="anchor" aria-label="anchor" href="#d3-outcome-postgresql-on-a-server-at-the-clinic"></a></h2>
-<ul><li>Decided: 2026-12-19, by BRASS (phase 4). Data stays in Burkina Faso; CAIMS moves from shinyapps.io to Shiny Server at the clinic. Rehearsal on the owner’s PC accepted on 2026-12-19. Cutover date: not yet set.</li>
+<ul><li>Decided: 2026-12-19, by BRASS (phase 4). Data stays in the country; CAIMS moves from shinyapps.io to Shiny Server at the clinic. Rehearsal on the owner’s PC accepted on 2026-12-19. Cutover date: not yet set.</li>
 </ul></div>
 <div class="section level2">
 <h2 id="d5-how-clinic-scoping-is-enforced-phase-5">D5. How clinic scoping is enforced (phase 5)<a class="anchor" aria-label="anchor" href="#d5-how-clinic-scoping-is-enforced-phase-5"></a></h2>
@@ -76,7 +76,7 @@
 <li>The app connects with a login that does not own the tables (CAIMS: <code>caims_app</code>). Owners and superusers bypass the policy by design: migrations and restores run as the owner.</li>
 <li>Backups and consolidated reports need every clinic’s rows, so the backup and report logins get <code>BYPASSRLS</code> (<code>caims_backup</code>, <code>caims_report</code>), and <code><a href="reference/brass_backup.html">brass_backup()</a></code> runs <code>pg_dump</code> as <code>backup_user</code>.</li>
 <li>On SQLite there is no row-level security: the column is added and the app filters by <code><a href="reference/brass_with_clinic.html">brass_clinic_id()</a></code>. Multi-site customers run on PostgreSQL.</li>
-<li>CAIMS: 93 tables scoped; the shared tables (users, roles, settings, chart of accounts, catalogues, insurers, suppliers, corporate clients, logs) are listed in CAIMS <code>config/clinic_scope.R</code>.</li>
+<li>CAIMS scopes its clinical and financial tables; the shared tables (users, roles, settings, chart of accounts, catalogues, logs) are listed in its own scope file.</li>
 </ul></div>
 <div class="section level2">
 <h2 id="d6-phase-6-analytics-not-started-no-trigger-met">D6. Phase 6 (analytics) not started: no trigger met<a class="anchor" aria-label="anchor" href="#d6-phase-6-analytics-not-started-no-trigger-met"></a></h2>
@@ -141,7 +141,7 @@
 <h2 id="d10-phase-8-order-one-pack-and-scale-first">D10. Phase 8 order: one pack and scale first<a class="anchor" aria-label="anchor" href="#d10-phase-8-order-one-pack-and-scale-first"></a></h2>
 <ul><li>Decided: 2026-12-19, by BRASS (decision card in the assessment thread).</li>
 <li>Context: the assessment of 0.6.0 against the architecture specification found the layer sound but scale unproven (250 virtual users), PostgreSQL writes serialized by the compatibility lock, one R process per app under Shiny Server open source, no analytics path, and a hand-installed server. BRASS asked that BrassDB ship with each platform as one pack and cover storage, retrieval and analytics.</li>
-<li>Decision: 0.7.0 builds native writes, workload budgets, the multi-process runtime and the install pack; 0.8.0 adds the outbox, live reactives and analytics (DuckDB). CAIMS stays frozen until after its 1 January 2027 go-live.</li>
+<li>Decision: 0.7.0 builds native writes, workload budgets, the multi-process runtime and the install pack; 0.8.0 adds the outbox, live reactives and analytics (DuckDB). CAIMS stays frozen until after its go-live.</li>
 </ul></div>
 <div class="section level2">
 <h2 id="d11-write-ordering-on-postgresql-opt-in-native-mode">D11. Write ordering on PostgreSQL: opt-in native mode<a class="anchor" aria-label="anchor" href="#d11-write-ordering-on-postgresql-opt-in-native-mode"></a></h2>

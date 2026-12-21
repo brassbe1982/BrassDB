@@ -17,7 +17,7 @@ UPDATE ... balance). It is a reading list, not a proof: review each hit."></head
 
     <a class="navbar-brand me-2" href="../index.html">BrassDB</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.4</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.12.5</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -84,7 +84,7 @@ and balances read then written (<code>SELECT ... balance</code> followed by
 <span class="r-in"><span>           <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">dir</span>, <span class="st">"invoices.R"</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">brass_scan_serial_patterns</span><span class="op">(</span><span class="va">dir</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                                      file line         kind</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/RtmpnEBRX3/scan-example/invoices.R    1 max_plus_one</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/RtmpDGWt1G/scan-example/invoices.R    1 max_plus_one</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                                                                code</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1 n &lt;- DBI::dbGetQuery(con, "SELECT MAX(number) + 1 FROM invoices")</span>
 </code></pre></div>

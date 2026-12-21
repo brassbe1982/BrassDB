@@ -58,7 +58,7 @@ brass_document_put(f, category = "note", store = store)
 #>   id                                                           sha256
 #> 1  1 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03
 #>   size_bytes  mime_type        original_name
-#> 1          6 text/plain file19ad1b73b3a3.txt
+#> 1          6 text/plain file19af3c700f0c.txt
 brass_document_reconcile(store = store)
 #> $summary
 #>   documents files orphans missing corrupt staging removed

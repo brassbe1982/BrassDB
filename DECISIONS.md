@@ -4,8 +4,8 @@ Each decision records what was decided, when, by whom, and why. A fork
 of any dependency needs its own entry here, with the evidence, before
 work starts (development plan, “Rules for any fork”).
 
-Source: “BrassDB development plan” (Claude Doc), approved by BRASS on
-2026-12-18 with all four recommendations accepted.
+Source: “BrassDB development plan”, approved by BRASS on 2026-12-18 with
+all four recommendations accepted.
 
 ## D1. PostgreSQL driver: RPostgres, not RPostgreSQL
 
@@ -50,7 +50,7 @@ Source: “BrassDB development plan” (Claude Doc), approved by BRASS on
 
 ## D3 outcome. PostgreSQL on a server at the clinic
 
-- Decided: 2026-12-19, by BRASS (phase 4). Data stays in Burkina Faso;
+- Decided: 2026-12-19, by BRASS (phase 4). Data stays in the country;
   CAIMS moves from shinyapps.io to Shiny Server at the clinic. Rehearsal
   on the owner’s PC accepted on 2026-12-19. Cutover date: not yet set.
 
@@ -72,9 +72,9 @@ Source: “BrassDB development plan” (Claude Doc), approved by BRASS on
   app filters by
   [`brass_clinic_id()`](https://brassbe1982.github.io/BrassDB/reference/brass_with_clinic.md).
   Multi-site customers run on PostgreSQL.
-- CAIMS: 93 tables scoped; the shared tables (users, roles, settings,
-  chart of accounts, catalogues, insurers, suppliers, corporate clients,
-  logs) are listed in CAIMS `config/clinic_scope.R`.
+- CAIMS scopes its clinical and financial tables; the shared tables
+  (users, roles, settings, chart of accounts, catalogues, logs) are
+  listed in its own scope file.
 
 ## D6. Phase 6 (analytics) not started: no trigger met
 
@@ -174,7 +174,7 @@ Source: “BrassDB development plan” (Claude Doc), approved by BRASS on
 - Decision: 0.7.0 builds native writes, workload budgets, the
   multi-process runtime and the install pack; 0.8.0 adds the outbox,
   live reactives and analytics (DuckDB). CAIMS stays frozen until after
-  its 1 January 2027 go-live.
+  its go-live.
 
 ## D11. Write ordering on PostgreSQL: opt-in native mode
 
