@@ -13,3 +13,6 @@ A data frame: \code{extension}, \code{mime_type}.
 Each extension is accepted only when the file's first bytes match it, so a
 program renamed \code{.pdf} is refused.
 }
+\examples{
+brass_document_types()
+}

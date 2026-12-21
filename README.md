@@ -7,8 +7,19 @@ calls `brass_*()` functions and never calls `DBI::dbConnect()` itself, so
 pooling, transactions with retry, in-transaction audit, versioned migrations and
 clinic scoping apply in one place, on SQLite and PostgreSQL.
 
-Status: **version 0.6 (phase 7 preparation; 1.0 follows 30 days of CAIMS in production)**. Start with `vignette("BrassDB")`. See `NEWS.md` for what it
-contains and `DECISIONS.md` for the approved decisions.
+Start with `vignette("BrassDB")`. See `NEWS.md` for what each release
+contains and `DECISIONS.md` for the design decisions.
+
+## Installation
+
+```r
+# From CRAN
+install.packages("BrassDB")
+
+# Development version from GitHub
+# install.packages("pak")
+pak::pak("brassbe1982/BrassDB")
+```
 
 ## Use in a Shiny app
 
@@ -157,20 +168,13 @@ package.
 | Path | What it holds |
 |---|---|
 | `R/`, `tests/` | The package and its tests (testthat edition 3), run on both engines |
-| `.github/workflows/R-CMD-check.yaml` | R CMD check on Windows and Ubuntu; Ubuntu runs PostgreSQL 19 |
+| `.github/workflows/` | R CMD check on Windows and Ubuntu (Ubuntu runs PostgreSQL) and the pkgdown site |
 | `DECISIONS.md` | Decisions D1 to D8, the fork gates and the standing rules |
 | `vignettes/` | Getting started; moving a SQLite app to PostgreSQL; clinics, documents and jobs |
 | `_pkgdown.yml` | The reference site (`pkgdown::build_site()`) |
 | `inst/NOTICE` | Third-party licences of the imported packages |
-| `tools/caims_sql_inventory.R` | Lists every database call in CAIMS |
-| `inventory/caims_sql.csv` | The porting worklist for phases 3 and 4 (plus `_summary.txt`) |
-| `tools/caims_copy_check.R` | Copies the CAIMS fixture to PostgreSQL and compares every table |
-| `inventory/caims_postgres_schema.sql` | Translated CAIMS schema for review (plus `_columns.csv`) |
-| `inventory/caims_copy_report.csv` | Row counts and checksums per table, SQLite vs PostgreSQL |
-| `bench/caims_baseline.R` | Times the CAIMS suite and ten operations on the fixture |
-| `bench/baseline_sqlite.csv` | The phase 0 baseline |
+| `bench/` | Benchmark results (CSV) and the scripts that produced them |
 | `inst/sql/postgres_sqlite_compat.sql` | SQLite functions for PostgreSQL (`brass_install_sqlite_compat()`) |
-| `tools/caims_pg_template.R` | Builds the CAIMS fixture as a PostgreSQL template for the suite |
 | `renv.lock` | Package versions for development (`renv::restore()`) |
 
 ## Development
@@ -185,18 +189,6 @@ rcmdcheck::rcmdcheck(args = "--no-manual")
 
 PostgreSQL tests run when `BRASSDB_PG_HOST` is set (also `BRASSDB_PG_PORT`,
 `BRASSDB_PG_DB`, `BRASSDB_PG_USER`, `BRASSDB_PG_PASSWORD`) and skip otherwise.
-
-## Phase 0 tools
-
-```r
-# Both read a CAIMS working copy, never the deployed app and never config/.caims_secret
-Rscript tools/caims_sql_inventory.R ../caims-frontier inventory/caims_sql.csv
-Rscript bench/caims_baseline.R <caims-working-copy> bench/baseline_sqlite.csv
-```
-
-`caims_baseline.R` runs the CAIMS suite only when the copy's
-`data/clinic.db` is byte-identical to `tests/fixtures/caims_test_fixture.db`;
-use `--no-suite` to time the ten operations alone.
 
 ## Licence
 

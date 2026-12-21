@@ -35,3 +35,13 @@ staging files older than \code{grace_minutes} (younger ones may belong to an
 upload still in progress). Missing and corrupt files are only reported:
 restore them from a backup.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_document_setup()
+store <- file.path(tempdir(), "documents")
+f <- tempfile(fileext = ".txt")
+writeLines("hello", f)
+brass_document_put(f, category = "note", store = store)
+brass_document_reconcile(store = store)
+brass_close()
+}

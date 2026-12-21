@@ -1,3 +1,16 @@
+# BrassDB 0.12.4
+
+First release for CRAN.
+
+* Every exported function now has a runnable example. Examples use a
+  temporary SQLite database; the few that need PostgreSQL run only when
+  `BRASSDB_PG_HOST` is set, and the ones that build an install pack or ask a
+  language model run only in an interactive session.
+* Development scripts that read another application's source, and the
+  inventories they produced, were removed from the repository.
+  The package itself is unchanged.
+* A GitHub Actions workflow builds the pkgdown reference site.
+
 # BrassDB 0.12.3
 
 * The pack's `install.R` names its package folder as `file:///C:/...` on

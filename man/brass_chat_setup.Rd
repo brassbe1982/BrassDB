@@ -23,3 +23,9 @@ that can only \code{SELECT} \code{tables}, grants it to the app's login, and rec
 it for the pool, so \code{\link[=brass_chat]{brass_chat()}} runs every statement under it. Run it
 from a migration, again whenever the list of tables changes.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute("CREATE TABLE visits (id INTEGER PRIMARY KEY, day TEXT)")
+brass_chat_setup(tables = "visits")
+brass_close()
+}

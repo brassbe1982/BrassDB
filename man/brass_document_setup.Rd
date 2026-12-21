@@ -15,3 +15,9 @@ brass_document_setup(pool = "default")
 \description{
 Create the document table
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_document_setup()
+brass_query("SELECT COUNT(*) AS n FROM brass_documents")
+brass_close()
+}

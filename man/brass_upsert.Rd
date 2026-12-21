@@ -27,3 +27,12 @@ PostgreSQL both accept. It replaces \verb{INSERT OR REPLACE}, which deletes and
 re-inserts the row (new key, cascades fire), and, with \code{update = character()},
 \verb{INSERT OR IGNORE}.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+brass_upsert("settings", list(key = "clinic_name", value = "Centre"), conflict = "key")
+brass_upsert("settings", list(key = "clinic_name", value = "Clinique du Centre"),
+             conflict = "key")
+brass_query("SELECT * FROM settings")
+brass_close()
+}

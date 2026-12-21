@@ -12,3 +12,8 @@ A character vector of pool names.
 \description{
 List the open pools
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_pools()
+brass_close()
+}

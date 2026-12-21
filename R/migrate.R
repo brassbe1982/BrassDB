@@ -34,6 +34,15 @@
 #' @param envir Parent environment for R migrations.
 #' @return A data frame of the migrations applied (or, with `dry_run`, pending).
 #' @export
+#' @examples
+#' dir <- file.path(tempdir(), "migrate-example")
+#' dir.create(dir, showWarnings = FALSE)
+#' writeLines("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)",
+#'            file.path(dir, "0001_notes.sql"))
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_migrate(dir, dry_run = TRUE)
+#' brass_migrate(dir)
+#' brass_close()
 brass_migrate <- function(dir, pool = "default", target = NULL, dry_run = FALSE,
                           applied_by = "BrassDB", app_version = NA_character_, envir = parent.frame()) {
   ctx <- get_ctx(pool)
@@ -80,6 +89,16 @@ brass_migrate <- function(dir, pool = "default", target = NULL, dry_run = FALSE,
 #'   without a file (for example CAIMS history), and a `state` of `applied`,
 #'   `pending`, `changed` or `recorded_only`.
 #' @export
+#' @examples
+#' dir <- file.path(tempdir(), "status-example")
+#' dir.create(dir, showWarnings = FALSE)
+#' writeLines("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)",
+#'            file.path(dir, "0001_notes.sql"))
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_migration_status(dir)
+#' brass_migrate(dir)
+#' brass_migration_status(dir)
+#' brass_close()
 brass_migration_status <- function(dir, pool = "default") {
   ctx <- get_ctx(pool)
   ensure_registry(ctx)

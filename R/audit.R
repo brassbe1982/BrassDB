@@ -46,6 +46,12 @@ brass_actor <- function() .brass$actor
 #' @param pool Pool name.
 #' @return The number of rows written (1), invisibly.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_audit_setup()
+#' brass_with_actor("demo", function() brass_audit("report_viewed", "reports"))
+#' brass_query("SELECT action, module, username FROM brass_audit_log")
+#' brass_close()
 brass_audit <- function(action, module, record_id = NULL, record_type = NULL,
                         old_value = NULL, new_value = NULL, success = TRUE,
                         require_transaction = FALSE, pool = "default") {
@@ -83,6 +89,10 @@ brass_audit <- function(action, module, record_id = NULL, record_type = NULL,
 #' @param pool Pool name.
 #' @return `TRUE` invisibly.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_audit_setup()
+#' brass_close()
 brass_audit_setup <- function(pool = "default") {
   ctx <- get_ctx(pool)
   tbl <- ctx$config$audit_table

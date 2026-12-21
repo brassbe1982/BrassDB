@@ -22,3 +22,8 @@ Returns a \code{scan} function for \code{\link[=brass_document_policy]{brass_doc
 status 0 is clean, 1 is a virus (the file is refused with ClamAV's
 finding), anything else is an error and refuses the file as well.
 }
+\examples{
+scan <- brass_scan_clamav()
+is.function(scan)
+# brass_document_policy(scan = scan) checks every stored document with ClamAV
+}

@@ -42,3 +42,15 @@ interface, so pooled connections stay valid and see the restored data.
 PostgreSQL: \verb{pg_restore --clean --if-exists --single-transaction}, so a
 failure leaves the database as it was.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+brass_execute("INSERT INTO t (v) VALUES ('kept')")
+file <- file.path(tempdir(), "restore-example.db")
+unlink(file)
+brass_backup(file)
+brass_execute("DELETE FROM t")
+brass_restore(file, safety_backup = FALSE)
+brass_query("SELECT v FROM t")
+brass_close()
+}

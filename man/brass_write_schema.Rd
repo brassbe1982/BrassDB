@@ -18,3 +18,11 @@ The file path, invisibly.
 \description{
 Write a translated schema to a SQL file for review
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
+file <- tempfile(fileext = ".sql")
+brass_write_schema(brass_translate_schema(), file)
+cat(readLines(file), sep = "\n")
+brass_close()
+}

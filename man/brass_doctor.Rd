@@ -51,3 +51,8 @@ document store matches its metadata, that no job is stuck, and that every
 app process sent a heartbeat. Checks that do not apply, or that the login
 may not see, are reported as \code{skip}.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_doctor()
+brass_close()
+}

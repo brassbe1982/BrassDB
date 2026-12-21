@@ -48,3 +48,10 @@ when it does not exist. When the table has a \code{clinic_id} column (tables
 made or upgraded by \code{\link[=brass_audit_setup]{brass_audit_setup()}} from 0.12.0 have one), each row
 records the pool's clinic, so a site's audit trail can be read on its own.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_audit_setup()
+brass_with_actor("demo", function() brass_audit("report_viewed", "reports"))
+brass_query("SELECT action, module, username FROM brass_audit_log")
+brass_close()
+}

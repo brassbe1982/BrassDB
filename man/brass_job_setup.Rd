@@ -15,3 +15,8 @@ brass_job_setup(pool = "default")
 \description{
 Create the jobs table
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_job_setup()
+brass_close()
+}

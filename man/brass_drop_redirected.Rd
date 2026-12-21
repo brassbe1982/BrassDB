@@ -15,3 +15,9 @@ The names of the databases dropped, invisibly.
 \description{
 Drop the PostgreSQL databases made for redirected SQLite paths
 }
+\examples{
+\dontshow{if (interactive() && nzchar(Sys.getenv("BRASSDB_PG_HOST"))) withAutoprint(\{ # examplesIf}
+# drops the databases that redirected SQLite files were copied to
+brass_drop_redirected(brass_config("postgres"))
+\dontshow{\}) # examplesIf}
+}

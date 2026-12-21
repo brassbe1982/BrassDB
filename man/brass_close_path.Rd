@@ -15,3 +15,9 @@ brass_close_path(path)
 \description{
 Call before replacing or deleting the file itself.
 }
+\examples{
+db <- tempfile(fileext = ".db")
+con <- brass_connect(db)
+brass_release(con)
+brass_close_path(db)
+}

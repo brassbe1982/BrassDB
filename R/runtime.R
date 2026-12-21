@@ -17,6 +17,12 @@
 #' @param pool Pool the heartbeat is written through.
 #' @return `brass_heartbeat()`: `TRUE` invisibly.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_heartbeat("demo")
+#' brass_runtime_status()
+#' brass_runtime_prune()
+#' brass_close()
 brass_heartbeat <- function(app, role = "app", port = NA_integer_, pool = "default") {
   ctx <- get_ctx(pool)
   runtime_setup(ctx)

@@ -22,3 +22,10 @@ files: \code{MAX(...) + 1} numbering, \verb{COUNT(*) + 1}, \code{last_insert_row
 and balances read then written (\verb{SELECT ... balance} followed by
 \verb{UPDATE ... balance}). It is a reading list, not a proof: review each hit.
 }
+\examples{
+dir <- file.path(tempdir(), "scan-example")
+dir.create(dir, showWarnings = FALSE)
+writeLines('n <- DBI::dbGetQuery(con, "SELECT MAX(number) + 1 FROM invoices")',
+           file.path(dir, "invoices.R"))
+brass_scan_serial_patterns(dir)
+}

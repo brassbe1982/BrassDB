@@ -15,3 +15,10 @@ brass_engine(x = "default")
 \description{
 Engine behind a pool name or SQLite path
 }
+\examples{
+db <- tempfile(fileext = ".db")
+con <- brass_connect(db)
+brass_engine(db)
+brass_release(con)
+brass_close_path(db)
+}

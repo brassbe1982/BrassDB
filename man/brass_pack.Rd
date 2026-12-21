@@ -139,3 +139,9 @@ the server, and \code{rotate-passwords.sh} changes them later. Files that look l
 \verb{rsconnect/}, and the test sign-in and results of the checks, \code{checks/.login}
 and \verb{checks/out/}) are left out of the copy of the app.
 }
+\examples{
+\dontshow{if (interactive()) withAutoprint(\{ # examplesIf}
+app <- brass_new_platform(file.path(tempdir(), "notes"), "notes", "Notes", frontier = FALSE)
+brass_pack(app, file.path(tempdir(), "notes-pack"), app = "notes", version = "0.1.0")
+\dontshow{\}) # examplesIf}
+}

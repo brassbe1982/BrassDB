@@ -50,3 +50,11 @@ Indexes, unique constraints and foreign keys are carried over. Foreign keys
 are added \verb{NOT VALID} after the copy and validated one by one, because
 SQLite does not enforce them unless asked to, so old data may break them.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute(paste("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT,",
+                    "name TEXT NOT NULL, is_active INTEGER DEFAULT 1)"))
+s <- brass_translate_schema()
+s
+brass_close()
+}

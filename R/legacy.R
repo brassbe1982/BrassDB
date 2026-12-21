@@ -60,6 +60,15 @@ brass_connect <- function(x = "default") {
 #'
 #' @return A data frame: pool, since, caller.
 #' @export
+#' @examples
+#' old <- options(brassdb.track_connections = TRUE)
+#' db <- tempfile(fileext = ".db")
+#' con <- brass_connect(db)
+#' brass_open_connections()
+#' brass_release(con)
+#' brass_open_connections()
+#' brass_close_path(db)
+#' options(old)
 brass_open_connections <- function() {
   keys <- intersect(names(.brass$where), names(.brass$legacy))
   if (!length(keys)) return(data.frame(pool = character(), since = as.POSIXct(character()), caller = character()))
@@ -116,6 +125,12 @@ brass_release <- function(con) {
 #' @param path SQLite file path.
 #' @return The pool name.
 #' @export
+#' @examples
+#' db <- tempfile(fileext = ".db")
+#' con <- brass_connect(db)
+#' brass_pool_for(db)
+#' brass_release(con)
+#' brass_close_path(db)
 brass_pool_for <- function(path) legacy_ctx(path)$name
 
 #' Close the pool of a SQLite file
@@ -125,6 +140,11 @@ brass_pool_for <- function(path) legacy_ctx(path)$name
 #' @param path SQLite file path.
 #' @return `TRUE` invisibly.
 #' @export
+#' @examples
+#' db <- tempfile(fileext = ".db")
+#' con <- brass_connect(db)
+#' brass_release(con)
+#' brass_close_path(db)
 brass_close_path <- function(path) {
   name <- path_pool_name(path)
   for (k in names(.brass$legacy)) if (identical(.brass$legacy[[k]], name)) .brass$legacy[[k]] <- NULL
@@ -376,6 +396,9 @@ digest_text <- function(x) {
 #' @param config A PostgreSQL [brass_config()] with rights to drop databases.
 #' @return The names of the databases dropped, invisibly.
 #' @export
+#' @examplesIf interactive() && nzchar(Sys.getenv("BRASSDB_PG_HOST"))
+#' # drops the databases that redirected SQLite files were copied to
+#' brass_drop_redirected(brass_config("postgres"))
 brass_drop_redirected <- function(config) {
   for (n in grep("^pgfile:", names(.brass$pools), value = TRUE)) brass_close(n)
   admin <- DBI::dbConnect(RPostgres::Postgres(), host = config$host, port = config$port, dbname = "postgres",
@@ -391,4 +414,10 @@ brass_drop_redirected <- function(config) {
 #' @param x A pool name, or a path as given to [brass_connect()].
 #' @return `"sqlite"` or `"postgres"`.
 #' @export
+#' @examples
+#' db <- tempfile(fileext = ".db")
+#' con <- brass_connect(db)
+#' brass_engine(db)
+#' brass_release(con)
+#' brass_close_path(db)
 brass_engine <- function(x = "default") legacy_ctx(x)$engine

@@ -15,3 +15,10 @@ brass_outbox_setup(pool = "default")
 \description{
 Run it in a migration as the owner, like \code{\link[=brass_job_setup]{brass_job_setup()}}.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_outbox_setup()
+brass_transaction(function() brass_emit("note.created", list(id = 1)))
+brass_query("SELECT topic FROM brass_outbox")
+brass_close()
+}

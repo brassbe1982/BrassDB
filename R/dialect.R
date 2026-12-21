@@ -93,6 +93,14 @@ brass_sql_identity <- function(pool = "default") {
 #' @param pool Pool name.
 #' @return The number of rows inserted or updated.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+#' brass_upsert("settings", list(key = "clinic_name", value = "Centre"), conflict = "key")
+#' brass_upsert("settings", list(key = "clinic_name", value = "Clinique du Centre"),
+#'              conflict = "key")
+#' brass_query("SELECT * FROM settings")
+#' brass_close()
 brass_upsert <- function(table, values, conflict, update = NULL, pool = "default") {
   values <- as.list(values)
   if (is.null(names(values)) || any(!nzchar(names(values))))

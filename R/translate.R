@@ -29,6 +29,13 @@
 #'   `create` (table DDL), `post` (indexes and foreign keys, run after the
 #'   copy), `notes` (items for review).
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute(paste("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT,",
+#'                     "name TEXT NOT NULL, is_active INTEGER DEFAULT 1)"))
+#' s <- brass_translate_schema()
+#' s
+#' brass_close()
 brass_translate_schema <- function(from = "default", tables = NULL, flags_to_boolean = TRUE,
                                    money_to_numeric = TRUE, dates_to_timestamptz = TRUE) {
   ctx <- get_ctx(from)
@@ -129,6 +136,13 @@ print.brass_schema <- function(x, ...) {
 #'   column is written beside it.
 #' @return The file path, invisibly.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
+#' file <- tempfile(fileext = ".sql")
+#' brass_write_schema(brass_translate_schema(), file)
+#' cat(readLines(file), sep = "\n")
+#' brass_close()
 brass_write_schema <- function(schema, file) {
   head <- c(
     "-- PostgreSQL schema translated from SQLite by BrassDB::brass_translate_schema()",

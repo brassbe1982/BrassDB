@@ -27,3 +27,9 @@ reply time in \code{attr(, "ms")}; otherwise \code{FALSE} with the error in
 Used by \code{\link[=brass_doctor]{brass_doctor()}}. It does not call the model (that costs money and
 needs the network); \code{brass_chat_ping()} does, once.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_chat_status()
+if (interactive()) brass_chat_ping()
+brass_close()
+}

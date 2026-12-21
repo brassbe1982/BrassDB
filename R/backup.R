@@ -17,6 +17,16 @@
 #' @param pg_dump Path to `pg_dump` (PostgreSQL only).
 #' @return The manifest as a list, invisibly.
 #' @export
+#' @examples
+#' db <- tempfile(fileext = ".db")
+#' brass_pool(brass_config("sqlite", path = db))
+#' brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+#' brass_execute("INSERT INTO t (v) VALUES ('a')")
+#' file <- file.path(tempdir(), "backup-example.db")
+#' unlink(file)
+#' brass_backup(file)
+#' brass_check_backup(file)
+#' brass_close()
 brass_backup <- function(file, pool = "default", pg_dump = Sys.which("pg_dump")) {
   ctx <- get_ctx(pool)
   dir.create(dirname(file), showWarnings = FALSE, recursive = TRUE)
@@ -85,6 +95,17 @@ brass_backup <- function(file, pool = "default", pg_dump = Sys.which("pg_dump"))
 #' @return A list: `restored` (`TRUE`), `tables` (row counts after restore),
 #'   `safety_backup` (path or `NA`).
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+#' brass_execute("INSERT INTO t (v) VALUES ('kept')")
+#' file <- file.path(tempdir(), "restore-example.db")
+#' unlink(file)
+#' brass_backup(file)
+#' brass_execute("DELETE FROM t")
+#' brass_restore(file, safety_backup = FALSE)
+#' brass_query("SELECT v FROM t")
+#' brass_close()
 brass_restore <- function(file, pool = "default", safety_backup = TRUE, require_manifest = TRUE,
                           pg_restore = Sys.which("pg_restore")) {
   ctx <- get_ctx(pool)
@@ -147,6 +168,13 @@ check_sqlite_file <- function(file, tables = NULL) {
 #' @param tables Tables that must exist.
 #' @return `TRUE` if the file passes, `FALSE` otherwise.
 #' @export
+#' @examples
+#' db <- tempfile(fileext = ".db")
+#' brass_pool(brass_config("sqlite", path = db))
+#' brass_execute("CREATE TABLE t (id INTEGER)")
+#' brass_close()
+#' brass_check_sqlite_file(db)
+#' brass_check_sqlite_file(db, tables = "missing")
 brass_check_sqlite_file <- function(file, tables = NULL) {
   isTRUE(tryCatch(check_sqlite_file(file, tables), error = function(e) FALSE))
 }
@@ -163,6 +191,15 @@ brass_check_sqlite_file <- function(file, tables = NULL) {
 #' @param tables Tables that must be in the backup.
 #' @return `TRUE` if the file passes, `FALSE` otherwise.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
+#' file <- file.path(tempdir(), "check-example.db")
+#' unlink(file)
+#' brass_backup(file)
+#' brass_check_backup(file)
+#' brass_check_backup(file, tables = "t")
+#' brass_close()
 brass_check_backup <- function(file, pool = "default", tables = NULL) {
   ctx <- get_ctx(pool)
   if (!file.exists(file)) return(FALSE)

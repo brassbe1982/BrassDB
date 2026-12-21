@@ -20,6 +20,16 @@
 #' @return A data frame with one row per table: row counts, checksums,
 #'   `match`, and any foreign keys that failed validation.
 #' @export
+#' @examplesIf nzchar(Sys.getenv("BRASSDB_PG_HOST"))
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")), name = "from")
+#' brass_execute("CREATE TABLE brassdb_example (id INTEGER PRIMARY KEY, v TEXT)", pool = "from")
+#' brass_execute("INSERT INTO brassdb_example (v) VALUES ('a')", pool = "from")
+#' # host, user and password come from the BRASSDB_PG_* variables
+#' brass_pool(brass_config("postgres"), name = "to")
+#' brass_copy_database("from", "to")
+#' brass_execute("DROP TABLE brassdb_example", pool = "to")
+#' brass_close("from")
+#' brass_close("to")
 brass_copy_database <- function(from, to, schema = NULL, tables = NULL, create = TRUE,
                                 validate_foreign_keys = TRUE) {
   src <- get_ctx(from); dst <- get_ctx(to)
@@ -134,6 +144,12 @@ convert_for_target <- function(df, tc, table) {
 #'   element rows for this table), so both engines are read with the same types.
 #' @return A string: the MD5 hex digest.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+#' brass_execute("INSERT INTO t (v) VALUES ('a'), ('b')")
+#' brass_table_checksum("t")
+#' brass_close()
 brass_table_checksum <- function(table, pool = "default", columns = NULL) {
   ctx <- get_ctx(pool)
   if (!is.null(columns) && ctx$engine == "sqlite") {

@@ -104,6 +104,10 @@ brass_clinic_scope_sql <- function(tables, existing = 1L, column = "clinic_id", 
 #' @return A data frame: `table`, `has_column`, and on PostgreSQL `rls` (row
 #'   level security on), `forced` and `policy` (the `brass_clinic` policy exists).
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_clinic_status()
+#' brass_close()
 brass_clinic_status <- function(pool = "default") {
   ctx <- get_ctx(pool)
   with_connection(ctx, function(con) {

@@ -58,3 +58,13 @@ of \verb{BEGIN IMMEDIATE} on SQLite. A migration already applied whose file has
 since changed raises \code{brassdb_migration_changed}: write a new migration
 instead of editing an old one.
 }
+\examples{
+dir <- file.path(tempdir(), "migrate-example")
+dir.create(dir, showWarnings = FALSE)
+writeLines("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)",
+           file.path(dir, "0001_notes.sql"))
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_migrate(dir, dry_run = TRUE)
+brass_migrate(dir)
+brass_close()
+}

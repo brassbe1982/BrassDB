@@ -44,6 +44,12 @@ brass_execute <- function(sql, params = NULL, pool = "default") {
 #' @param pool Pool name.
 #' @return The value of `key` for the new row.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+#' id <- brass_insert("t", list(v = "a"))
+#' brass_query("SELECT * FROM t WHERE id = ?", list(id))
+#' brass_close()
 brass_insert <- function(table, values, key = "id", pool = "default") {
   ctx <- get_ctx(pool)
   values <- as.list(values)
@@ -69,6 +75,10 @@ brass_insert <- function(table, values, key = "id", pool = "default") {
 #' @param pool Pool name.
 #' @return A character vector of quoted identifiers.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_ident("order")
+#' brass_close()
 brass_ident <- function(x, pool = "default") {
   with_connection(get_ctx(pool), function(con) as.character(DBI::dbQuoteIdentifier(con, x)))
 }

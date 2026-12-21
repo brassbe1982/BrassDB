@@ -1,0 +1,29 @@
+## Submission
+
+This is a new submission: the first CRAN release of BrassDB.
+
+## Test environments
+
+* Ubuntu 24.04, R 4.6.2: `R CMD check --as-cran`, with and without a
+  PostgreSQL 16 server for the tests that need one.
+* Windows 11, R 4.6: `devtools::check()` on the maintainer's computer.
+* win-builder (R-devel and R-release).
+
+## R CMD check results
+
+0 errors | 0 warnings | 1 note
+
+* "New submission."
+* The URLs in DESCRIPTION point to the GitHub repository and its pkgdown site,
+  published together with this submission.
+
+## Notes for the reviewers
+
+* Tests that need a PostgreSQL server skip unless `BRASSDB_PG_HOST` is set;
+  long-running tests use `skip_on_cran()`.
+* Examples write only to `tempdir()`. Examples that need PostgreSQL use
+  `@examplesIf` on `BRASSDB_PG_HOST`; the examples that build a deployment
+  pack or contact a language-model provider run only in interactive sessions,
+  because they download packages or need an account with a provider.
+* The package never writes to the user's home directory or working
+  directory unless a path is given by the caller.

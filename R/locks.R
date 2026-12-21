@@ -111,6 +111,12 @@ counters_setup <- function(ctx) {
 #' @param pattern File name pattern.
 #' @return A data frame with `file`, `line`, `kind` and `code`.
 #' @export
+#' @examples
+#' dir <- file.path(tempdir(), "scan-example")
+#' dir.create(dir, showWarnings = FALSE)
+#' writeLines('n <- DBI::dbGetQuery(con, "SELECT MAX(number) + 1 FROM invoices")',
+#'            file.path(dir, "invoices.R"))
+#' brass_scan_serial_patterns(dir)
 brass_scan_serial_patterns <- function(dir, pattern = "\\.(R|r|sql)$") {
   files <- list.files(dir, pattern = pattern, recursive = TRUE, full.names = TRUE)
   rules <- c(

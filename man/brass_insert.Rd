@@ -24,3 +24,10 @@ works on SQLite (3.35 or later) and PostgreSQL. It replaces
 \verb{SELECT last_insert_rowid()}, which is SQLite-only and unsafe on a shared
 connection.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+id <- brass_insert("t", list(v = "a"))
+brass_query("SELECT * FROM t WHERE id = ?", list(id))
+brass_close()
+}

@@ -60,3 +60,10 @@ sees every process.
 the main \code{later} loop, which Shiny runs; call it once at app start-up,
 after the pools are open. It returns a function that stops it.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_heartbeat("demo")
+brass_runtime_status()
+brass_runtime_prune()
+brass_close()
+}

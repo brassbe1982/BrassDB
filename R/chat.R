@@ -243,6 +243,11 @@ brass_chat_providers <- function() {
 #' @param pool Pool name.
 #' @return `TRUE`, invisibly.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute("CREATE TABLE visits (id INTEGER PRIMARY KEY, day TEXT)")
+#' brass_chat_setup(tables = "visits")
+#' brass_close()
 brass_chat_setup <- function(tables = NULL, role = NULL, pool = "default") {
   ctx <- get_ctx(pool)
   ddl <- if (ctx$engine == "sqlite") {
@@ -300,6 +305,11 @@ brass_chat_setup <- function(tables = NULL, role = NULL, pool = "default") {
 #'   `fail`), `detail`, `client`, `credential` (present or not), `role` and
 #'   the last 24 hours' counts of statements by outcome.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_chat_status()
+#' if (interactive()) brass_chat_ping()
+#' brass_close()
 brass_chat_status <- function(pool = "default") {
   client <- brass_chat_client()
   setting <- if (is.character(client)) client else class(client)[1]
@@ -360,6 +370,11 @@ brass_chat_ping <- function(client = NULL) {
 #' @param pool Pool name.
 #' @return A data frame from `brass_chat_log`.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_chat_setup()
+#' brass_chat_history()
+#' brass_close()
 brass_chat_history <- function(since = NULL, username = NULL, status = NULL, limit = 500L, pool = "default") {
   where <- character()
   params <- list()
@@ -392,6 +407,15 @@ brass_chat_history <- function(since = NULL, username = NULL, status = NULL, lim
 #'   `brass_chat_source()`: an R6 object inheriting from
 #'   `querychat::DataSource`.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute("CREATE TABLE visits (id INTEGER PRIMARY KEY, day TEXT, fee REAL)")
+#' spec <- brass_chat_source_spec("visits", hide_columns = list(visits = "fee"))
+#' spec$tables
+#' if (requireNamespace("querychat", quietly = TRUE)) {
+#'   src <- brass_chat_source("visits", spec)
+#' }
+#' brass_close()
 brass_chat_source_spec <- function(tables, pool = "default", engine = c("auto", "database", "analytics"),
                                    privacy = TRUE, max_rows = 10000L, timeout_ms = 15000L, role = NULL,
                                    workload = "report", log = TRUE, audit = TRUE, hide_columns = NULL,

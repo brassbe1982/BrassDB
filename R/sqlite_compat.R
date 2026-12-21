@@ -374,6 +374,11 @@ unique_keys <- function(con, table) {
 #'   the installer is the owner), granted `USAGE` on the schema.
 #' @return `TRUE` invisibly.
 #' @export
+#' @examplesIf nzchar(Sys.getenv("BRASSDB_PG_HOST"))
+#' brass_pool(brass_config("postgres"))
+#' brass_install_sqlite_compat()
+#' brass_query("SELECT brass_compat.julianday('2026-01-01') AS d")
+#' brass_close()
 brass_install_sqlite_compat <- function(pool = "default", grant_to = character()) {
   ctx <- get_ctx(pool)
   if (ctx$engine != "postgres") brass_abort("brass_install_sqlite_compat() needs a PostgreSQL pool.", class = "brassdb_config")

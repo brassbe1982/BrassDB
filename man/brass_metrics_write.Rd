@@ -18,3 +18,10 @@ brass_metrics_write(table = "brass_metrics", pool = "default")
 The optional table sink. Appends one row of \code{\link[=brass_metrics]{brass_metrics()}} to \code{table},
 creating it on first use.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_query("SELECT 1")
+brass_metrics_write()
+brass_query("SELECT COUNT(*) AS n FROM brass_metrics")
+brass_close()
+}

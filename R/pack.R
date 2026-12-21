@@ -79,6 +79,9 @@
 #' @param repos CRAN mirror for `download = TRUE`.
 #' @return The pack folder, invisibly.
 #' @export
+#' @examplesIf interactive()
+#' app <- brass_new_platform(file.path(tempdir(), "notes"), "notes", "Notes", frontier = FALSE)
+#' brass_pack(app, file.path(tempdir(), "notes-pack"), app = "notes", version = "0.1.0")
 brass_pack <- function(app_dir, out_dir, app, version, processes = 4L, max_connections = 100L,
                        packages = NULL, local_packages = brass_pack_local_packages(), download = TRUE, worker = NULL,
                        http_port = 80L, tls_cert = NULL, tls_key = NULL, memory_max = "2G",

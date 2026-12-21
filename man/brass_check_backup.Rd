@@ -22,3 +22,13 @@ checked with \verb{PRAGMA integrity_check}, and must hold \code{tables}. For a
 PostgreSQL pool, the file is a \code{pg_dump} archive: \code{pg_restore --list} must
 read it and list the data of \code{tables}.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
+file <- file.path(tempdir(), "check-example.db")
+unlink(file)
+brass_backup(file)
+brass_check_backup(file)
+brass_check_backup(file, tables = "t")
+brass_close()
+}

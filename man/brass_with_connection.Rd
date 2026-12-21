@@ -19,3 +19,9 @@ For the rare call that needs a raw DBI connection, such as
 \code{dplyr::tbl()}. The connection goes back to the pool when \code{f} returns.
 Inside \code{\link[=brass_transaction]{brass_transaction()}} it is the transaction's connection.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute("CREATE TABLE t (id INTEGER)")
+brass_with_connection(function(con) DBI::dbListTables(con))
+brass_close()
+}

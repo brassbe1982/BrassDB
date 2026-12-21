@@ -30,3 +30,14 @@ they are read in the snapshot \code{pg_dump} exports from, on SQLite in the
 copy. \code{\link[=brass_restore]{brass_restore()}}
 checks it before touching live data.
 }
+\examples{
+db <- tempfile(fileext = ".db")
+brass_pool(brass_config("sqlite", path = db))
+brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+brass_execute("INSERT INTO t (v) VALUES ('a')")
+file <- file.path(tempdir(), "backup-example.db")
+unlink(file)
+brass_backup(file)
+brass_check_backup(file)
+brass_close()
+}

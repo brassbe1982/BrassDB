@@ -22,3 +22,10 @@ An MD5 over every row, independent of row order and of how each engine
 stores a value: numbers are compared to 6 decimals, flags as 0/1, times in
 UTC to the millisecond, dates as \code{YYYY-MM-DD}, empty date strings as NULL.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+brass_execute("INSERT INTO t (v) VALUES ('a'), ('b')")
+brass_table_checksum("t")
+brass_close()
+}

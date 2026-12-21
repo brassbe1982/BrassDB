@@ -16,3 +16,10 @@ The pool name.
 Opens the pool for \code{path} if needed and returns its name, for use as the
 \code{pool} argument of \code{\link[=brass_query]{brass_query()}}, \code{\link[=brass_transaction]{brass_transaction()}} and the others.
 }
+\examples{
+db <- tempfile(fileext = ".db")
+con <- brass_connect(db)
+brass_pool_for(db)
+brass_release(con)
+brass_close_path(db)
+}

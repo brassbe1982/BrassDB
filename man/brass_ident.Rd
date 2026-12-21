@@ -18,3 +18,8 @@ A character vector of quoted identifiers.
 Use for table or column names that come from code paths you do not fully
 control. Values never go through this; they go in \code{params}.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_ident("order")
+brass_close()
+}

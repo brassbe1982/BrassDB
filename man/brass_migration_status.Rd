@@ -19,3 +19,14 @@ without a file (for example CAIMS history), and a \code{state} of \code{applied}
 \description{
 Migration status
 }
+\examples{
+dir <- file.path(tempdir(), "status-example")
+dir.create(dir, showWarnings = FALSE)
+writeLines("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)",
+           file.path(dir, "0001_notes.sql"))
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_migration_status(dir)
+brass_migrate(dir)
+brass_migration_status(dir)
+brass_close()
+}

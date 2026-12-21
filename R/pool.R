@@ -67,6 +67,11 @@ brass_pool <- function(config, name = "default", replace = FALSE) {
 #' @param name Pool name, or `NULL` to close every pool.
 #' @return `TRUE` invisibly.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_pools()
+#' brass_close()
+#' brass_pools()
 brass_close <- function(name = "default") {
   names_to_close <- if (is.null(name)) names(.brass$pools) else name
   for (n in names_to_close) {
@@ -82,6 +87,10 @@ brass_close <- function(name = "default") {
 #' List the open pools
 #' @return A character vector of pool names.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_pools()
+#' brass_close()
 brass_pools <- function() names(.brass$pools)
 
 get_ctx <- function(pool) {
@@ -185,6 +194,11 @@ checkout <- function(ctx) {
 #' @param pool Pool name.
 #' @return The value of `f`.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_execute("CREATE TABLE t (id INTEGER)")
+#' brass_with_connection(function(con) DBI::dbListTables(con))
+#' brass_close()
 brass_with_connection <- function(f, pool = "default") {
   with_connection(get_ctx(pool), f)
 }

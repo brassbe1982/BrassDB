@@ -43,3 +43,16 @@ Values that cannot be converted stop the copy of that table with
 lost. Empty strings in date and time columns become \code{NULL}, as the
 translation notes say.
 }
+\examples{
+\dontshow{if (nzchar(Sys.getenv("BRASSDB_PG_HOST"))) withAutoprint(\{ # examplesIf}
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")), name = "from")
+brass_execute("CREATE TABLE brassdb_example (id INTEGER PRIMARY KEY, v TEXT)", pool = "from")
+brass_execute("INSERT INTO brassdb_example (v) VALUES ('a')", pool = "from")
+# host, user and password come from the BRASSDB_PG_* variables
+brass_pool(brass_config("postgres"), name = "to")
+brass_copy_database("from", "to")
+brass_execute("DROP TABLE brassdb_example", pool = "to")
+brass_close("from")
+brass_close("to")
+\dontshow{\}) # examplesIf}
+}

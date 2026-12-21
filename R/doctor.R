@@ -25,6 +25,10 @@
 #'   (`ok`, `warn`, `fail`, `skip`) and `detail`. Printing it shows a report;
 #'   `all(x$status != "fail")` tells a script whether to go on.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_doctor()
+#' brass_close()
 brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL, backup_max_age_hours = 26,
                          base_backup_max_age_days = 8,
                          document_store = NULL, app = NULL, app_processes = NULL) {

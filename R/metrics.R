@@ -68,6 +68,12 @@ q <- function(x, p) if (length(x)) unname(stats::quantile(x, p, names = FALSE)) 
 #' @param pool Pool name.
 #' @return A one-row data frame.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_query("SELECT 1")
+#' str(brass_metrics())
+#' brass_metrics_reset()
+#' brass_close()
 brass_metrics <- function(pool = "default") {
   ctx <- get_ctx(pool)
   m <- ctx$metrics
@@ -106,6 +112,12 @@ brass_metrics_reset <- function(pool = "default") {
 #' @param pool Pool name.
 #' @return `TRUE` invisibly.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_query("SELECT 1")
+#' brass_metrics_write()
+#' brass_query("SELECT COUNT(*) AS n FROM brass_metrics")
+#' brass_close()
 brass_metrics_write <- function(table = "brass_metrics", pool = "default") {
   snap <- brass_metrics(pool)
   snap$since <- format(snap$since, "%Y-%m-%d %H:%M:%S", tz = "UTC")
@@ -121,6 +133,10 @@ brass_metrics_write <- function(table = "brass_metrics", pool = "default") {
 #' @param pool Pool name.
 #' @return A list with `ok`, `latency_ms`, `engine`, `error` and the metrics.
 #' @export
+#' @examples
+#' brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+#' brass_health()
+#' brass_close()
 brass_health <- function(pool = "default") {
   ctx <- get_ctx(pool)
   t0 <- Sys.time()

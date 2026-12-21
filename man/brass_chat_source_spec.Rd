@@ -79,3 +79,13 @@ privacy, limits, role, hooks) and \code{brass_chat_source()} returns a
 calls both; use them directly to add a BrassDB table to a \code{QueryChat}
 object you build yourself (\code{qc$add_table(brass_chat_source("visits", spec), "visits")}).
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_execute("CREATE TABLE visits (id INTEGER PRIMARY KEY, day TEXT, fee REAL)")
+spec <- brass_chat_source_spec("visits", hide_columns = list(visits = "fee"))
+spec$tables
+if (requireNamespace("querychat", quietly = TRUE)) {
+  src <- brass_chat_source("visits", spec)
+}
+brass_close()
+}

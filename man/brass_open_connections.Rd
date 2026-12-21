@@ -14,3 +14,13 @@ A leak finder for the move to pooled connections. With
 \code{options(brassdb.track_connections = TRUE)}, \code{\link[=brass_connect]{brass_connect()}} records the
 call that asked for each connection; this lists the ones still out.
 }
+\examples{
+old <- options(brassdb.track_connections = TRUE)
+db <- tempfile(fileext = ".db")
+con <- brass_connect(db)
+brass_open_connections()
+brass_release(con)
+brass_open_connections()
+brass_close_path(db)
+options(old)
+}

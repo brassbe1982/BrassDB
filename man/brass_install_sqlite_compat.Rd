@@ -20,3 +20,11 @@ Creates (or replaces) the \code{brass_compat} schema with SQLite's date and
 string functions, so a \code{sqlite_compat} pool can run SQL written for SQLite.
 Run it once per database, as a role allowed to create schemas.
 }
+\examples{
+\dontshow{if (nzchar(Sys.getenv("BRASSDB_PG_HOST"))) withAutoprint(\{ # examplesIf}
+brass_pool(brass_config("postgres"))
+brass_install_sqlite_compat()
+brass_query("SELECT brass_compat.julianday('2026-01-01') AS d")
+brass_close()
+\dontshow{\}) # examplesIf}
+}

@@ -17,3 +17,5 @@
 ^Meta$
 ^\.gitattributes$
 ^.*\.bundle$
+^cran-comments\.md$
+^CRAN-SUBMISSION$

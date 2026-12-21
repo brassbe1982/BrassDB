@@ -15,3 +15,9 @@ brass_close(name = "default")
 \description{
 Close a pool
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_pools()
+brass_close()
+brass_pools()
+}

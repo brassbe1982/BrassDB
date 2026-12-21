@@ -59,3 +59,13 @@ PostgreSQL a worker holds a lock for each job it runs, which the server
 releases when the worker's connection ends; on SQLite the worker's
 process id is checked on the same computer.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_job_setup()
+id <- brass_job_submit("add", list(a = 1, b = 2))
+brass_job_worker(list(add = function(payload) payload$a + payload$b),
+                 max_jobs = 1, idle_exit = 0)
+brass_job_status(id)$status
+brass_job_recover()
+brass_close()
+}

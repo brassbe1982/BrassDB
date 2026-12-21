@@ -15,3 +15,8 @@ A list with \code{ok}, \code{latency_ms}, \code{engine}, \code{error} and the me
 \description{
 Runs \verb{SELECT 1} through the pool and reports the result with the pool's state.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_health()
+brass_close()
+}

@@ -19,3 +19,8 @@ by an older BrassDB, or the CAIMS \code{audit_log}), adds the column; older
 rows keep it empty, and a sealed hash chain (see \code{\link[=brass_audit_chain_setup]{brass_audit_chain_setup()}})
 still verifies, because an empty \code{clinic_id} is left out of the hash.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_audit_setup()
+brass_close()
+}

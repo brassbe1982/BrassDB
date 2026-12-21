@@ -19,3 +19,10 @@ A one-row data frame.
 Counters since the pool opened (or since \code{\link[=brass_metrics_reset]{brass_metrics_reset()}}), and
 latency percentiles over the last 1,000 queries and checkouts.
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_query("SELECT 1")
+str(brass_metrics())
+brass_metrics_reset()
+brass_close()
+}

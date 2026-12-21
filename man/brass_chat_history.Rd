@@ -29,3 +29,9 @@ A data frame from \code{brass_chat_log}.
 \description{
 The record of what the assistant ran
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_chat_setup()
+brass_chat_history()
+brass_close()
+}

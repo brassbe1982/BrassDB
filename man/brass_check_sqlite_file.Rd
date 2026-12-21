@@ -18,3 +18,11 @@ brass_check_sqlite_file(file, tables = NULL)
 Opens the file read-only, runs \verb{PRAGMA integrity_check}, and checks that
 the given tables exist. For backup files and uploads, which are not pooled.
 }
+\examples{
+db <- tempfile(fileext = ".db")
+brass_pool(brass_config("sqlite", path = db))
+brass_execute("CREATE TABLE t (id INTEGER)")
+brass_close()
+brass_check_sqlite_file(db)
+brass_check_sqlite_file(db, tables = "missing")
+}

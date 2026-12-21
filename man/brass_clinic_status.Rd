@@ -16,3 +16,8 @@ level security on), \code{forced} and \code{policy} (the \code{brass_clinic} pol
 \description{
 Which tables are clinic scoped
 }
+\examples{
+brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
+brass_clinic_status()
+brass_close()
+}
