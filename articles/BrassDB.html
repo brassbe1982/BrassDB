@@ -108,7 +108,7 @@ own transaction, and records them in <code>schema_migrations</code>.</p>
 <span><span class="co">#&gt; 1 19d928560dda2f994dae71cd8d9e7d0ab58de9ed9dd3702c09d87db61c4955a3</span></span>
 <span><span class="fu"><a href="../reference/brass_migration_status.html">brass_migration_status</a></span><span class="op">(</span><span class="va">dir</span><span class="op">)</span></span>
 <span><span class="co">#&gt;         key          file   state          applied_at</span></span>
-<span><span class="co">#&gt; 1 0001_base 0001_base.sql applied 2026-12-21 20:30:15</span></span></code></pre></div>
+<span><span class="co">#&gt; 1 0001_base 0001_base.sql applied 2026-12-21 20:43:16</span></span></code></pre></div>
 <p>Where the SQL differs between engines, write
 <code>0002_x.sqlite.sql</code> and <code>0002_x.postgres.sql</code>; the
 file for the pool’s engine is used.</p>
@@ -148,7 +148,7 @@ failure:</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/brass_metrics.html">brass_metrics</a></span><span class="op">(</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"pool"</span>, <span class="st">"engine"</span>, <span class="st">"queries"</span>, <span class="st">"query_ms_p95"</span>, <span class="st">"commits"</span>, <span class="st">"rollbacks"</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="co">#&gt;      pool engine queries query_ms_p95 commits rollbacks</span></span>
-<span><span class="co">#&gt; 1 default sqlite      16    0.7869005       2         0</span></span></code></pre></div>
+<span><span class="co">#&gt; 1 default sqlite      16    0.7905364       2         0</span></span></code></pre></div>
 <p><code><a href="../reference/brass_metrics_write.html">brass_metrics_write()</a></code> appends the same row to a file or
 table on a timer, so the latency of the app can be followed over
 weeks.</p>

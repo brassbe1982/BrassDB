@@ -14,7 +14,9 @@ the first CRAN submission.
   short folder names such as `RUNNER~1` only for paths that exist, so
   the first call before the file was created opened a second pool on the
   same file: “database is locked”, and a helper inside a transaction did
-  not get the transaction’s connection.
+  not get the transaction’s connection. On Windows the pool name also
+  ignores letter case, so `CaseTest.db` and `casetest.db` share one
+  pool.
 - Tests: the dialect test compares with the database’s own today
   (SQLite’s is in UTC) instead of the computer’s local date; the
   generated platform’s test skips without the ‘brand.yml’ package; the

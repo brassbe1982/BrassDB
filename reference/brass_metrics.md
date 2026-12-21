@@ -32,13 +32,13 @@ str(brass_metrics())
 #> 'data.frame':    1 obs. of  17 variables:
 #>  $ pool                : chr "default"
 #>  $ engine              : chr "sqlite"
-#>  $ since               : POSIXct, format: "2026-12-21 20:30:04"
+#>  $ since               : POSIXct, format: "2026-12-21 20:43:07"
 #>  $ queries             : int 1
-#>  $ query_ms_p50        : num 0.293
-#>  $ query_ms_p95        : num 0.293
-#>  $ query_ms_max        : num 0.293
+#>  $ query_ms_p50        : num 0.179
+#>  $ query_ms_p95        : num 0.179
+#>  $ query_ms_max        : num 0.179
 #>  $ checkouts           : int 1
-#>  $ checkout_wait_ms_p95: num 0.635
+#>  $ checkout_wait_ms_p95: num 0.525
 #>  $ commits             : int 0
 #>  $ rollbacks           : int 0
 #>  $ retries             : int 0

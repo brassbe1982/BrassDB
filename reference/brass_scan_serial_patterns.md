@@ -39,7 +39,7 @@ writeLines('n <- DBI::dbGetQuery(con, "SELECT MAX(number) + 1 FROM invoices")',
            file.path(dir, "invoices.R"))
 brass_scan_serial_patterns(dir)
 #>                                      file line         kind
-#> 1 /tmp/RtmpDGWt1G/scan-example/invoices.R    1 max_plus_one
+#> 1 /tmp/RtmpcJNB8B/scan-example/invoices.R    1 max_plus_one
 #>                                                                code
 #> 1 n <- DBI::dbGetQuery(con, "SELECT MAX(number) + 1 FROM invoices")
 ```

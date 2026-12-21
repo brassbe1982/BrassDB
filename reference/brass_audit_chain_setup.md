@@ -117,7 +117,7 @@ brass_audit_seal()
 #> [1] 1
 #> 
 #> $head_hash
-#> [1] "887462f852a7e92be93b3efeb955faa575ffe6b34b181cbf26eaaede2d0378b0"
+#> [1] "2a4569d6c65319c1698b0d9016188a2b921d4e5be746a7381ef97ab452a331e1"
 #> 
 brass_audit_verify()$ok
 #> [1] TRUE

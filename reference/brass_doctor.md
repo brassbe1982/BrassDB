@@ -76,7 +76,7 @@ A data frame of class `brass_doctor` with `check`, `status` (`ok`,
 brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))
 brass_doctor()
 #> BrassDB doctor
-#>   [OK  ] connect      sqlite, round trip 1.2 ms
+#>   [OK  ] connect      sqlite, round trip 1.0 ms
 #>   [OK  ] sqlite       journal_mode wal, quick_check ok
 #>   [SKIP] jobs         no brass_jobs table
 #>   [SKIP] outbox       no brass_outbox table

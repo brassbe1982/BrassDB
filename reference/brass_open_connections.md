@@ -24,7 +24,7 @@ db <- tempfile(fileext = ".db")
 con <- brass_connect(db)
 brass_open_connections()
 #>                                         pool               since
-#> 1 sqlite:/tmp/RtmpDGWt1G/file19af2814dc37.db 2026-12-21 20:30:05
+#> 1 sqlite:/tmp/RtmpcJNB8B/file18c5258ca42d.db 2026-12-21 20:43:08
 #>                                                            caller
 #> 1 withOneRestart > doWithOneRestart > with_handlers > withVisible
 brass_release(con)
