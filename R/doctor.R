@@ -148,6 +148,14 @@ brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL,
     miss <- sum(is.na(f$refreshed_at))
     add("extracts", if (miss > 0 || old > 26) "warn" else "ok",
         sprintf("%d analytics tables, oldest refreshed %.1f h ago%s", nrow(f), old, if (miss) sprintf(", %d never refreshed", miss) else ""))
+    # counts only mean something through a login that sees every clinic
+    if (is.na(tryCatch(brass_clinic_id(pool), error = function(e) NA_integer_))) {
+      k <- brass_analytics_check(keys = FALSE, pool = pool)
+      bad <- k[k$status == "differs", , drop = FALSE]
+      add("extract_rows", if (nrow(bad)) "warn" else "ok",
+          if (nrow(bad)) paste(sprintf("%s: %s", bad$table, bad$detail), collapse = "; ")
+          else sprintf("%d extracts match their tables (%d with newer rows waiting)", nrow(k), sum(k$status == "stale")))
+    }
   })
 
   if (length(.brass$chat_specs)) safely("assistant", function() {

@@ -13,7 +13,13 @@
 #'   the job worker or an outbox handler, through a login that sees every
 #'   clinic (the report login). A table with a `key` and an `updated` column
 #'   is refreshed incrementally: only rows changed since the last refresh are
-#'   read from PostgreSQL.
+#'   read from PostgreSQL. Rows deleted from the database are then dropped
+#'   from the extract too: the refresh reads the key column alone (a few
+#'   megabytes for a million rows) and removes keys that are gone. Give
+#'   `deletes = FALSE` for an append-only table to skip that read.
+#' * `brass_analytics_check()` compares each extract with its table (row
+#'   counts, and for incremental tables the keys) and says what differs.
+#'   [brass_doctor()] runs the count part.
 #' * `brass_analytics()` runs a query. Tables with an extract are views over
 #'   their Parquet files. When a table has a `clinic_id` column and the pool
 #'   has a clinic, the view shows that clinic's rows only, as row-level
@@ -32,7 +38,8 @@
 #'   which packs made by [brass_pack()] set to a shared volume.
 #' @param tables Character vector of table names, or a named list whose
 #'   elements are `NULL` (full refresh) or `list(key = "id", updated =
-#'   "updated_at")` (incremental refresh).
+#'   "updated_at")` (incremental refresh; add `deletes = FALSE` when rows
+#'   are never deleted).
 #' @param threads,memory_limit DuckDB limits per R process. Keep `threads` x
 #'   app processes at or below the server's cores minus what PostgreSQL needs.
 #' @return `brass_analytics_setup()`: the settings, invisibly.
@@ -55,6 +62,7 @@ brass_analytics_setup <- function(dir = Sys.getenv("BRASSDB_ANALYTICS_DIR"), tab
     s <- tables[[t]]
     if (!is.null(s) && (is.null(s$key) || is.null(s$updated)))
       brass_abort(sprintf("Table '%s': an incremental refresh needs both `key` and `updated`.", t), class = "brassdb_config")
+    if (!is.null(s)) tables[[t]]$deletes <- !isFALSE(s$deletes)
   }
   if (!is.character(dir) || length(dir) != 1L || !nzchar(dir))
     brass_abort("Give `dir`, or set BRASSDB_ANALYTICS_DIR.", class = "brassdb_config")
@@ -70,7 +78,8 @@ brass_analytics_setup <- function(dir = Sys.getenv("BRASSDB_ANALYTICS_DIR"), tab
 #' @param chunk Rows read from the database per round trip.
 #' @param pool Pool to read from: a login that sees every clinic.
 #' @return `brass_analytics_refresh()`: one row per table with `rows`,
-#'   `changed` (rows read), `mode` and `seconds`.
+#'   `changed` (rows read), `deleted` (rows dropped because they are gone
+#'   from the database), `mode` and `seconds`.
 #' @export
 brass_analytics_refresh <- function(only = NULL, full = FALSE, chunk = 50000L, pool = "default") {
   a <- analytics_settings()
@@ -90,11 +99,22 @@ brass_analytics_refresh <- function(only = NULL, full = FALSE, chunk = 50000L, p
     on.exit(DBI::dbDisconnect(dd, shutdown = TRUE), add = TRUE)
     n <- analytics_pull(sql, params, dd, "fresh", chunk, pool)
     tmp <- paste0(target, ".tmp-", Sys.getpid())
+    deleted <- 0
     if (incremental) {
-      # replace changed rows, keep the rest
+      # replace changed rows, keep the rest; with `deletes`, keep only keys
+      # that still exist in the database
+      keep <- ""
+      if (isTRUE(spec$deletes)) {
+        analytics_pull(sprintf("SELECT %s FROM %s", brass_ident(spec$key, pool = pool), brass_ident(t, pool = pool)),
+                       NULL, dd, "live_keys", max(chunk, 200000L), pool)
+        deleted <- DBI::dbGetQuery(dd, sprintf(
+          "SELECT COUNT(*) AS n FROM read_parquet('%s') WHERE %s NOT IN (SELECT %s FROM live_keys)",
+          sq(target), dq(spec$key), dq(spec$key)))$n
+        keep <- sprintf(" AND %s IN (SELECT %s FROM live_keys)", dq(spec$key), dq(spec$key))
+      }
       DBI::dbExecute(dd, sprintf(
-        "COPY (SELECT * FROM read_parquet('%s') WHERE %s NOT IN (SELECT %s FROM fresh) UNION ALL BY NAME SELECT * FROM fresh) TO '%s' (FORMAT parquet)",
-        sq(target), dq(spec$key), dq(spec$key), sq(tmp)))
+        "COPY (SELECT * FROM read_parquet('%s') WHERE %s NOT IN (SELECT %s FROM fresh)%s UNION ALL BY NAME SELECT * FROM fresh) TO '%s' (FORMAT parquet)",
+        sq(target), dq(spec$key), dq(spec$key), keep, sq(tmp)))
     } else {
       DBI::dbExecute(dd, sprintf("COPY fresh TO '%s' (FORMAT parquet)", sq(tmp)))
     }
@@ -105,7 +125,8 @@ brass_analytics_refresh <- function(only = NULL, full = FALSE, chunk = 50000L, p
       if (is.na(m)) NULL else m
     } else NULL
     analytics_meta_set(a$dir, t, list(refreshed_at = utc_now(), rows = as.numeric(total), watermark = wm))
-    data.frame(table = t, rows = as.numeric(total), changed = as.numeric(n), mode = if (incremental) "incremental" else "full",
+    data.frame(table = t, rows = as.numeric(total), changed = as.numeric(n), deleted = as.numeric(deleted),
+               mode = if (incremental) "incremental" else "full",
                seconds = round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 3), stringsAsFactors = FALSE)
   })
   analytics_close()   # readers re-open their views on the new files
@@ -160,6 +181,53 @@ brass_analytics_freshness <- function() {
     at <- if (is.null(m)) NA_character_ else m$refreshed_at
     age <- if (is.na(at)) NA_real_ else round(as.numeric(difftime(Sys.time(), as.POSIXct(at, tz = "UTC"), units = "secs")))
     data.frame(table = t, rows = if (is.null(m)) NA_real_ else m$rows, refreshed_at = at, age_s = age, stringsAsFactors = FALSE)
+  }))
+}
+
+#' @rdname brass_analytics_setup
+#' @param keys Also compare keys of incremental tables (reads the key column
+#'   of the table and of the extract).
+#' @return `brass_analytics_check()`: one row per table with `source_rows`,
+#'   `extract_rows`, `missing` (rows in the database, older than the last
+#'   refresh, that the extract lacks), `extra` (extract rows whose key is
+#'   gone from the database), `status` (`"ok"`, `"stale"`, `"differs"` or
+#'   `"no extract"`) and `detail`. Rows added since the last refresh make
+#'   the status `"stale"`, which the next refresh clears.
+#' @export
+brass_analytics_check <- function(keys = TRUE, pool = "default") {
+  a <- analytics_settings()
+  analytics_need_duckdb()
+  meta <- analytics_meta(a$dir)
+  dd <- analytics_writer()
+  on.exit(DBI::dbDisconnect(dd, shutdown = TRUE), add = TRUE)
+  do.call(rbind, lapply(names(a$tables), function(t) {
+    spec <- a$tables[[t]]
+    target <- file.path(a$dir, paste0(t, ".parquet"))
+    src <- as.numeric(brass_query(sprintf("SELECT COUNT(*) AS n FROM %s", brass_ident(t, pool = pool)), pool = pool)$n)
+    if (!file.exists(target))
+      return(data.frame(table = t, source_rows = src, extract_rows = NA_real_, missing = NA_real_, extra = NA_real_,
+                        status = "no extract", detail = "never refreshed", stringsAsFactors = FALSE))
+    ext <- as.numeric(DBI::dbGetQuery(dd, sprintf("SELECT COUNT(*) AS n FROM read_parquet('%s')", sq(target)))$n)
+    missing <- extra <- NA_real_
+    if (keys && !is.null(spec)) {
+      wm <- meta[[t]]$watermark
+      analytics_pull(sprintf("SELECT %s AS k, %s AS u FROM %s", brass_ident(spec$key, pool = pool),
+                             brass_ident(spec$updated, pool = pool), brass_ident(t, pool = pool)),
+                     NULL, dd, "src_keys", 200000L, pool)
+      old <- if (is.null(wm)) "TRUE" else sprintf("CAST(u AS VARCHAR) <= '%s'", sq(wm))
+      missing <- as.numeric(DBI::dbGetQuery(dd, sprintf(
+        "SELECT COUNT(*) AS n FROM src_keys WHERE %s AND k NOT IN (SELECT %s FROM read_parquet('%s'))", old, dq(spec$key), sq(target)))$n)
+      extra <- as.numeric(DBI::dbGetQuery(dd, sprintf(
+        "SELECT COUNT(*) AS n FROM read_parquet('%s') WHERE %s NOT IN (SELECT k FROM src_keys)", sq(target), dq(spec$key)))$n)
+    }
+    bad <- isTRUE(missing > 0) || isTRUE(extra > 0) || (is.na(extra) && ext > src)
+    status <- if (bad) "differs" else if (ext != src) "stale" else "ok"
+    detail <- if (bad) {
+      if (!is.na(extra)) sprintf("%.0f rows missing from the extract, %.0f rows deleted in the database still in it", missing, extra)
+      else sprintf("the extract has %.0f rows, the table %.0f: run brass_analytics_refresh(full = TRUE)", ext, src)
+    } else if (ext != src) sprintf("%.0f rows changed since the last refresh", abs(src - ext)) else "same rows"
+    data.frame(table = t, source_rows = src, extract_rows = ext, missing = missing, extra = extra,
+               status = status, detail = detail, stringsAsFactors = FALSE)
   }))
 }
 

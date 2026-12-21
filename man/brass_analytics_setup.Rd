@@ -5,6 +5,7 @@
 \alias{brass_analytics_refresh}
 \alias{brass_analytics}
 \alias{brass_analytics_freshness}
+\alias{brass_analytics_check}
 \alias{brass_analytics_handler}
 \title{Analytics on DuckDB, kept away from transactional work}
 \usage{
@@ -33,6 +34,8 @@ brass_analytics(
 
 brass_analytics_freshness()
 
+brass_analytics_check(keys = TRUE, pool = "default")
+
 brass_analytics_handler(pool = "default")
 }
 \arguments{
@@ -41,7 +44,8 @@ the worker that refreshes them. Defaults to \code{BRASSDB_ANALYTICS_DIR},
 which packs made by \code{\link[=brass_pack]{brass_pack()}} set to a shared volume.}
 
 \item{tables}{Character vector of table names, or a named list whose
-elements are \code{NULL} (full refresh) or \code{list(key = "id", updated = "updated_at")} (incremental refresh).}
+elements are \code{NULL} (full refresh) or \code{list(key = "id", updated = "updated_at")} (incremental refresh; add \code{deletes = FALSE} when rows
+are never deleted).}
 
 \item{threads, memory_limit}{DuckDB limits per R process. Keep \code{threads} x
 app processes at or below the server's cores minus what PostgreSQL needs.}
@@ -63,18 +67,29 @@ app processes at or below the server's cores minus what PostgreSQL needs.}
 \item{cache}{Reuse the result of the same query and parameters until an
 extract changes, so a dashboard opened by many users costs one query per
 refresh. Results are kept per R process, at most 200 of them.}
+
+\item{keys}{Also compare keys of incremental tables (reads the key column
+of the table and of the extract).}
 }
 \value{
 \code{brass_analytics_setup()}: the settings, invisibly.
 
 \code{brass_analytics_refresh()}: one row per table with \code{rows},
-\code{changed} (rows read), \code{mode} and \code{seconds}.
+\code{changed} (rows read), \code{deleted} (rows dropped because they are gone
+from the database), \code{mode} and \code{seconds}.
 
 \code{brass_analytics()}: a data frame, with attribute \code{engine}
 (\code{"duckdb"} or the pool's engine).
 
 \code{brass_analytics_freshness()}: one row per table with \code{rows},
 \code{refreshed_at} and \code{age_s}.
+
+\code{brass_analytics_check()}: one row per table with \code{source_rows},
+\code{extract_rows}, \code{missing} (rows in the database, older than the last
+refresh, that the extract lacks), \code{extra} (extract rows whose key is
+gone from the database), \code{status} (\code{"ok"}, \code{"stale"}, \code{"differs"} or
+\code{"no extract"}) and \code{detail}. Rows added since the last refresh make
+the status \code{"stale"}, which the next refresh clears.
 
 \code{brass_analytics_handler()}: a handler for \code{\link[=brass_outbox_dispatch]{brass_outbox_dispatch()}}
 or \code{\link[=brass_job_worker]{brass_job_worker()}} that refreshes the tables named in the event's
@@ -96,7 +111,13 @@ table, replaced atomically so readers never see half a file. Run it from
 the job worker or an outbox handler, through a login that sees every
 clinic (the report login). A table with a \code{key} and an \code{updated} column
 is refreshed incrementally: only rows changed since the last refresh are
-read from PostgreSQL.
+read from PostgreSQL. Rows deleted from the database are then dropped
+from the extract too: the refresh reads the key column alone (a few
+megabytes for a million rows) and removes keys that are gone. Give
+\code{deletes = FALSE} for an append-only table to skip that read.
+\item \code{brass_analytics_check()} compares each extract with its table (row
+counts, and for incremental tables the keys) and says what differs.
+\code{\link[=brass_doctor]{brass_doctor()}} runs the count part.
 \item \code{brass_analytics()} runs a query. Tables with an extract are views over
 their Parquet files. When a table has a \code{clinic_id} column and the pool
 has a clinic, the view shows that clinic's rows only, as row-level

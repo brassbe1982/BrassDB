@@ -42,12 +42,14 @@ brass_job_cancel(id, pool = "default")
 
 \code{brass_job_status()}: a one-row data frame (\code{id}, \code{type}, \code{status}
 (\code{queued}, \code{running}, \code{done}, \code{failed} or \code{cancelled}), \code{attempts},
-\code{error}, times), zero rows if unknown.
+\code{error}, times, \code{progress} (0 to 1, or \code{NA}), \code{progress_message},
+\code{heartbeat_at} and \code{cancel_requested}), zero rows if unknown.
 
 \code{brass_job_result()}: the handler's value read back from JSON, or
 \code{NULL} while the job is not done.
 
-\code{brass_job_cancel()}: \code{TRUE} if a queued job was cancelled.
+\code{brass_job_cancel()}: \code{TRUE} if a queued job was cancelled or a
+running one was asked to stop; \code{FALSE} if the job is already over.
 }
 \description{
 Long work (a yearly report, an export, a bulk import) should not run inside
@@ -65,7 +67,13 @@ claim runs in a \verb{BEGIN IMMEDIATE} transaction.
 
 A failed job is retried after \code{retry_after} seconds until \code{max_attempts};
 then it is \code{failed} with the error message. A job whose worker died is put
-back in the queue by \code{\link[=brass_job_recover]{brass_job_recover()}}, which the worker also runs.
+back in the queue by \code{\link[=brass_job_recover]{brass_job_recover()}}, which the worker also runs; a
+job that is only slow is left alone (see there).
+
+A long handler reports how far it is with \code{\link[=brass_job_progress]{brass_job_progress()}}, which the
+app reads in \code{brass_job_status()}. \code{\link[=brass_job_cancel]{brass_job_cancel()}} stops a queued job
+at once and asks a running one to stop: its next \code{brass_job_progress()}
+call ends it as \code{cancelled}.
 }
 \examples{
 brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))

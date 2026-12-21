@@ -83,3 +83,34 @@ test_that("repeated dashboard queries come from the cache until an extract chang
   expect_equal(brass_analytics(q, all_clinics = TRUE)$s, a1$s + 7)
   expect_equal(brass_analytics(q, all_clinics = TRUE, cache = FALSE)$s, a1$s + 7)
 })
+
+for (engine in test_engines()) {
+  test_that(paste0("[", engine, "] rows deleted in the database leave the extract, and the check sees drift"), {
+    local_pool(engine)
+    seed_sales(engine)
+    d <- withr::local_tempdir()
+    brass_analytics_setup(d, tables = list(sales = list(key = "id", updated = "updated_at"),
+                                           log = list(key = "id", updated = "updated_at", deletes = FALSE)), threads = 1)
+    brass_execute(sprintf("CREATE TABLE log (%s, updated_at TEXT)", id_col(engine)))
+    for (i in 1:5) brass_execute("INSERT INTO log (updated_at) VALUES ('2027-01-01 00:00:00')")
+    withr::defer(BrassDB:::analytics_close())
+    brass_analytics_refresh()
+    expect_true(all(brass_analytics_check()$status == "ok"))
+    brass_execute("DELETE FROM sales WHERE id <= 7")
+    brass_execute("DELETE FROM log WHERE id = 1")
+    k <- brass_analytics_check()
+    expect_equal(k$extra, c(7, 1)); expect_equal(k$status, c("differs", "differs"))
+    expect_equal(brass_analytics_check(keys = FALSE)$status, c("differs", "differs"))
+    dr <- brass_doctor()
+    expect_equal(dr$status[dr$check == "extract_rows"], "warn")
+    r <- brass_analytics_refresh()
+    expect_equal(r$deleted, c(7, 0)); expect_equal(r$rows, c(193, 5))
+    expect_equal(brass_analytics("SELECT COUNT(*) AS n FROM sales", all_clinics = TRUE)$n, 193)
+    expect_equal(brass_analytics_check()$status, c("ok", "differs"))   # append-only table told to skip deletes
+    expect_equal(brass_analytics_refresh(only = "log", full = TRUE)$rows, 4)
+    # a row added after the refresh is only "stale"
+    brass_execute("INSERT INTO sales (day, amount, clinic_id, updated_at) VALUES ('2027-03-01', 1, 1, '2027-03-01 00:00:00')")
+    k <- brass_analytics_check()
+    expect_equal(k$status, c("stale", "ok")); expect_equal(k$missing[1], 0)
+  })
+}

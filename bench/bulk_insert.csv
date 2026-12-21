@@ -1,0 +1,4 @@
+"method","rows","seconds","rows_per_second"
+"brass_bulk_insert (COPY)",2e+05,0.87,229885
+"multi-row INSERT, 5,000 a statement (row-level security path)",2e+05,3.81,52493
+"brass_execute, one row at a time",2000,5.65,354

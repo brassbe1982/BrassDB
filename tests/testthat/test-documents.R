@@ -151,3 +151,51 @@ test_that("brass_scan_clamav reads ClamAV's exit status", {
   expect_match(scan("/tmp/virus.txt", list()), "Eicar-Test-Signature FOUND")
   expect_error(scan("/tmp/broken.txt", list()), "status 2")
 })
+
+for (engine in test_engines()) {
+  test_that(paste0("[", engine, "] document reads, deletes and refusals are audited, with the clinic"), {
+    local_pool(engine, clinic_id = 3)
+    brass_audit_setup()
+    store <- withr::local_tempdir()
+    brass_document_setup()
+    f <- withr::local_tempfile(fileext = ".txt"); writeLines("lab result", f)
+    d <- brass_with_actor("dr.ouedraogo", function() brass_document_put(f, store = store))
+    brass_with_actor("archives", function() brass_document_get(d$id, store = store))
+    old <- brass_document_policy(access = function(doc, actor, action) !identical(actor$username, "caissiere"))
+    withr::defer(brass_document_policy(old$scan, old$access))
+    expect_error(brass_with_actor("caissiere", function() brass_document_get(d$id, store = store)), class = "brassdb_document_forbidden")
+    brass_with_actor("dr.ouedraogo", function() brass_document_delete(d$id, store = store))
+    brass_with_actor("admin", function() brass_document_delete(d$id, purge = TRUE, store = store))
+    a <- brass_query("SELECT username, action, module, record_id, record_type, success, clinic_id FROM brass_audit_log ORDER BY id")
+    expect_equal(a$action, c("document_stored", "document_read", "document_refused", "document_deleted", "document_purged"))
+    expect_equal(a$username, c("dr.ouedraogo", "archives", "caissiere", "dr.ouedraogo", "admin"))
+    expect_true(all(a$module == "documents" & a$record_type == "document" & a$record_id == d$id))
+    expect_equal(as.logical(a$success), c(TRUE, TRUE, FALSE, TRUE, TRUE))
+    expect_true(all(a$clinic_id == 3))
+  })
+
+  test_that(paste0("[", engine, "] an older audit table gains clinic_id and its sealed chain still verifies"), {
+    local_pool(engine, clinic_id = 2)
+    tbl <- "brass_audit_log"
+    old_ddl <- if (engine == "sqlite") "CREATE TABLE brass_audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT DEFAULT CURRENT_TIMESTAMP, user_id INTEGER, username TEXT, action TEXT NOT NULL, module TEXT NOT NULL, record_id INTEGER, record_type TEXT, old_value TEXT, new_value TEXT, success INTEGER DEFAULT 1)"
+               else "CREATE TABLE brass_audit_log (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, timestamp TIMESTAMPTZ NOT NULL DEFAULT now(), user_id BIGINT, username TEXT, action TEXT NOT NULL, module TEXT NOT NULL, record_id BIGINT, record_type TEXT, old_value TEXT, new_value TEXT, success BOOLEAN NOT NULL DEFAULT TRUE)"
+    brass_execute(old_ddl)
+    brass_audit_chain_setup()
+    for (i in 1:3) brass_audit("payment", "caisse", record_id = i)
+    expect_true(is.na(brass_query("SELECT * FROM brass_audit_log LIMIT 1")$clinic_id %||% NA))
+    brass_audit_seal()
+    brass_audit_setup()
+    expect_true("clinic_id" %in% names(brass_query("SELECT * FROM brass_audit_log LIMIT 1")))
+    brass_audit("payment", "caisse", record_id = 4)
+    brass_audit_seal()
+    v <- brass_audit_verify()
+    expect_true(v$ok); expect_equal(v$checked, 4)
+    expect_equal(brass_query("SELECT clinic_id FROM brass_audit_log WHERE record_id = 4")$clinic_id, 2)
+    brass_execute("UPDATE brass_audit_log SET clinic_id = 9 WHERE record_id = 4")
+    expect_false(brass_audit_verify()$ok)
+    brass_execute("UPDATE brass_audit_log SET clinic_id = 9 WHERE record_id = 4")
+    brass_execute("UPDATE brass_audit_log SET clinic_id = 2 WHERE record_id = 4")
+    brass_execute("UPDATE brass_audit_log SET clinic_id = 5 WHERE record_id = 1")
+    expect_false(brass_audit_verify()$ok)
+  })
+}

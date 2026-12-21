@@ -88,7 +88,10 @@ run_statement <- function(ctx, sql, params, fun, what) {
     out
   })
   if (!is.null(ctx$tx_con)) return(once())
-  with_retry(ctx, once)
+  # a read is tried once more on a fresh connection when the first was lost
+  # (a database restart, a dropped network link); a write never is, because
+  # it may have been applied before the link dropped
+  with_retry(ctx, once, retry_connection = identical(what, "query"))
 }
 
 normalise_params <- function(params) {
@@ -126,12 +129,18 @@ to_dollar_placeholders <- function(sql) {
 }
 
 # Bounded retry with exponential backoff and jitter, only for retryable classes
-with_retry <- function(ctx, f) {
+with_retry <- function(ctx, f, retry_connection = FALSE) {
   max_retries <- ctx$config$max_retries
   attempt <- 0L
+  reconnected <- FALSE
   repeat {
     res <- tryCatch(f(), brassdb_error = function(e) e)
     if (!inherits(res, "brassdb_error")) return(res)
+    if (retry_connection && !reconnected && inherits(res, "brassdb_connection")) {
+      reconnected <- TRUE
+      metrics_retry(ctx$name)
+      next
+    }
     if (!inherits(res, retryable_classes) || attempt >= max_retries) stop(res)
     attempt <- attempt + 1L
     metrics_retry(ctx$name)

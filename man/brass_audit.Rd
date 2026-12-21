@@ -44,5 +44,7 @@ are never discarded: a failed audit write fails the transaction.
 The target table is \code{audit_table} from \code{\link[=brass_config]{brass_config()}}. Its columns are
 those of the CAIMS \code{audit_log} table, so an existing CAIMS database can
 use \code{audit_table = "audit_log"}. \code{\link[=brass_audit_setup]{brass_audit_setup()}} creates the table
-when it does not exist.
+when it does not exist. When the table has a \code{clinic_id} column (tables
+made or upgraded by \code{\link[=brass_audit_setup]{brass_audit_setup()}} from 0.12.0 have one), each row
+records the pool's clinic, so a site's audit trail can be read on its own.
 }

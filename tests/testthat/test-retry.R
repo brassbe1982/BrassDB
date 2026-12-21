@@ -42,6 +42,31 @@ if ("postgres" %in% test_engines()) {
     expect_equal(runs, 3)
   })
 
+  test_that("[postgres] a lost connection is classed as such, and a read is tried once more", {
+    local_pool("postgres", pool_min = 1, pool_max = 1)
+    brass_execute(sprintf("CREATE TABLE t (%s, v INTEGER)", id_col("postgres")))
+    kill <- function() {
+      pid <- brass_query("SELECT pg_backend_pid() AS p")$p
+      pg_admin(sprintf("SELECT pg_terminate_backend(%d)", pid))
+      Sys.sleep(0.2)
+    }
+    kill()
+    expect_equal(brass_query("SELECT 1 AS ok")$ok, 1L)            # the read went through on a new connection
+    expect_gte(brass_metrics()$retries, 1L)
+    kill()
+    # a write is not repeated: it may have been applied before the link dropped
+    expect_error(brass_execute("INSERT INTO t (v) VALUES (1)"), class = "brassdb_connection")
+    expect_equal(brass_execute("INSERT INTO t (v) VALUES (2)"), 1)
+    expect_equal(brass_query("SELECT v FROM t")$v, 2L)
+  })
+
+  test_that("[postgres] connection messages and server-shutdown states map to brassdb_connection", {
+    f <- BrassDB:::classify_error
+    expect_equal(f(simpleError("Failed to prepare query : SSL connection has been closed unexpectedly"), "postgres"), "brassdb_connection")
+    expect_equal(f(simpleError("server closed the connection unexpectedly"), "postgres"), "brassdb_connection")
+    expect_equal(f(structure(class = c("error", "condition"), list(message = "x", sqlstate = "57P01")), "postgres"), "brassdb_connection")
+  })
+
   test_that("[postgres] a statement timeout raises brassdb_timeout", {
     local_pool("postgres", statement_timeout_ms = 100)
     expect_error(brass_query("SELECT pg_sleep(1)"), class = "brassdb_timeout")

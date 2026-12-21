@@ -30,8 +30,10 @@ never). \code{0} stops as soon as the queue is empty.}
 
 \item{worker}{Name recorded on claimed jobs.}
 
-\item{stale_minutes}{A \code{running} job not finished after this long is put back
-in the queue (its worker is assumed dead).}
+\item{stale_minutes}{A \code{running} job not heard of for this long (since it
+started or since its last \code{\link[=brass_job_progress]{brass_job_progress()}}) is looked at by
+\code{\link[=brass_job_recover]{brass_job_recover()}}: it goes back in the queue only if its worker is
+gone.}
 
 \item{retry_after}{Seconds before a failed attempt is tried again.}
 
@@ -48,4 +50,12 @@ Runs in its own R process (a script started by the service manager, or
 handler as \code{handler(payload, job)}, stores the value as JSON and goes on.
 The handler runs with \code{\link[=brass_with_actor]{brass_with_actor()}} set to the job's creator, and on
 PostgreSQL under \code{\link[=brass_with_clinic]{brass_with_clinic()}}'s clinic when the job has one.
+}
+\details{
+\code{brass_job_recover()} looks at \code{running} jobs not heard of for
+\code{stale_minutes} and puts back in the queue only those whose worker is
+gone, so a long report is never started a second time while it runs. On
+PostgreSQL a worker holds a lock for each job it runs, which the server
+releases when the worker's connection ends; on SQLite the worker's
+process id is checked on the same computer.
 }

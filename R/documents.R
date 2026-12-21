@@ -17,6 +17,13 @@
 #' environment variable `BRASSDB_DOCUMENT_ROOT`. Create the table with
 #' [brass_document_setup()] (or a migration).
 #'
+#' When the app has an audit table ([brass_audit_setup()]), every store,
+#' read, delete and purge writes an audit row (`document_stored`,
+#' `document_read`, `document_deleted`, `document_purged`, module
+#' `documents`), and so does a refusal by the access rule
+#' (`document_refused`, `success = FALSE`). Stores, deletes and purges are
+#' audited in the same transaction as the change.
+#'
 #' @param file Path of the file to store.
 #' @param original_name Name shown to users, `basename(file)` by default.
 #' @param category Free label, such as `"equipment"` or `"lab_result"`.
@@ -80,6 +87,8 @@ brass_document_put <- function(file, original_name = basename(file), category = 
       owner_type = as.character(owner_type), owner_id = as.character(owner_id),
       clinic_id = brass_clinic_id(pool), created_at = utc_now(), created_by = brass_actor()$username %||% NA_character_),
       pool = pool)
+    audit_if_present("document_stored", "documents", id, pool = pool,
+                     new_value = list(name = enc2utf8(as.character(original_name)), bytes = as.numeric(size), sha256 = sha))
     document_hook("before_commit", sha)
     id
   }, pool = pool)
@@ -100,14 +109,14 @@ brass_document_get <- function(id, verify = TRUE, dest = NULL, store = NULL, poo
   root <- document_root(store)
   d <- brass_document_info(id, pool = pool)
   if (!nrow(d) || !is.na(d$deleted_at)) brass_abort(paste("No document", id), class = "brassdb_document_missing")
-  document_access(d, "read")
+  document_access(d, "read", pool = pool)
   blob <- blob_path(root, d$sha256)
   if (!file.exists(blob)) brass_abort(sprintf("The file of document %s is missing from the store.", id), class = "brassdb_document_missing")
   if (isTRUE(verify) && !identical(file_sha256(blob), d$sha256))
     brass_abort(sprintf("The file of document %s does not match its hash.", id), class = "brassdb_document_corrupt")
-  if (is.null(dest)) return(blob)
-  if (!file.copy(blob, dest, overwrite = TRUE)) brass_abort("Could not copy the document.", class = "brassdb_document")
-  dest
+  if (!is.null(dest) && !file.copy(blob, dest, overwrite = TRUE)) brass_abort("Could not copy the document.", class = "brassdb_document")
+  audit_if_present("document_read", "documents", d$id, pool = pool)
+  if (is.null(dest)) blob else dest
 }
 
 #' @rdname brass_document_put
@@ -127,13 +136,21 @@ brass_document_delete <- function(id, purge = FALSE, store = NULL, pool = "defau
   root <- document_root(store)
   d <- brass_document_info(id, pool = pool)
   if (!nrow(d)) return(invisible(FALSE))
-  document_access(d, if (isTRUE(purge)) "purge" else "delete")
+  document_access(d, if (isTRUE(purge)) "purge" else "delete", pool = pool)
   if (!isTRUE(purge)) {
-    n <- brass_execute("UPDATE brass_documents SET deleted_at = ?, deleted_by = ? WHERE id = ? AND deleted_at IS NULL",
-                       list(utc_now(), brass_actor()$username %||% NA_character_, as.numeric(id)), pool = pool)
+    n <- brass_transaction(function() {
+      n <- brass_execute("UPDATE brass_documents SET deleted_at = ?, deleted_by = ? WHERE id = ? AND deleted_at IS NULL",
+                         list(utc_now(), brass_actor()$username %||% NA_character_, as.numeric(id)), pool = pool)
+      if (n > 0) audit_if_present("document_deleted", "documents", d$id, pool = pool)
+      n
+    }, pool = pool)
     return(invisible(n > 0))
   }
-  brass_execute("DELETE FROM brass_documents WHERE id = ?", list(as.numeric(id)), pool = pool)
+  brass_transaction(function() {
+    brass_execute("DELETE FROM brass_documents WHERE id = ?", list(as.numeric(id)), pool = pool)
+    audit_if_present("document_purged", "documents", d$id, pool = pool,
+                     new_value = list(name = d$original_name, sha256 = d$sha256))
+  }, pool = pool)
   # the file goes only after the row is gone for good, and only if unused
   # documents of another clinic may share the file: count across clinics
   left <- all_clinics(pool, function() brass_query("SELECT COUNT(*) AS n FROM brass_documents WHERE sha256 = ?", list(d$sha256), pool = pool)$n)
@@ -341,10 +358,12 @@ document_scan <- function(path, info) {
   brass_abort(sprintf("The file '%s' was refused: %s", info$original_name, why), class = "brassdb_document_rejected")
 }
 
-document_access <- function(doc, action) {
+document_access <- function(doc, action, pool = "default") {
   f <- .brass$document_policy$access
   if (is.null(f)) return(invisible(TRUE))
   ok <- tryCatch(isTRUE(f(as.list(doc[1, , drop = FALSE]), brass_actor(), action)), error = function(e) FALSE)
+  if (!ok) audit_if_present("document_refused", "documents", doc$id[1], success = FALSE,
+                            new_value = list(action = action), pool = pool)
   if (!ok) brass_abort(sprintf("%s may not %s document %s.", brass_actor()$username %||% "This user", action, doc$id[1]),
                        class = "brassdb_document_forbidden")
   invisible(TRUE)

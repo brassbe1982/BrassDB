@@ -44,13 +44,16 @@ classify_error <- function(e, engine) {
     if (state %in% c("57014", "55P03")) return("brassdb_timeout")
     if (substr(state, 1, 2) == "23") return("brassdb_constraint")
     if (substr(state, 1, 2) == "08") return("brassdb_connection")
+    # 57P01-57P03: the server is shutting down, crashed, or not yet accepting
+    if (state %in% c("57P01", "57P02", "57P03")) return("brassdb_connection")
     return("brassdb_sql")
   }
   if (grepl("database is locked|database is busy|database table is locked|SQLITE_BUSY|SQLITE_LOCKED",
             msg, ignore.case = TRUE)) return("brassdb_busy")
   if (grepl("UNIQUE constraint|FOREIGN KEY constraint|NOT NULL constraint|CHECK constraint",
             msg, ignore.case = TRUE)) return("brassdb_constraint")
-  if (grepl("unable to open database|could not connect|connection to server", msg, ignore.case = TRUE))
+  if (grepl("unable to open database|could not connect|connection to server|server closed the connection|no connection to the server|terminating connection|connection is closed|connection has been closed|lost synchronization with server|SSL SYSCALL error|could not receive data|could not send data",
+            msg, ignore.case = TRUE))
     return("brassdb_connection")
   "brassdb_sql"
 }

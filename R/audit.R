@@ -32,7 +32,9 @@ brass_actor <- function() .brass$actor
 #' The target table is `audit_table` from [brass_config()]. Its columns are
 #' those of the CAIMS `audit_log` table, so an existing CAIMS database can
 #' use `audit_table = "audit_log"`. [brass_audit_setup()] creates the table
-#' when it does not exist.
+#' when it does not exist. When the table has a `clinic_id` column (tables
+#' made or upgraded by [brass_audit_setup()] from 0.12.0 have one), each row
+#' records the pool's clinic, so a site's audit trail can be read on its own.
 #'
 #' @param action What happened, such as `"payment_recorded"`.
 #' @param module Application area, such as `"caisse"`.
@@ -63,6 +65,7 @@ brass_audit <- function(action, module, record_id = NULL, record_type = NULL,
     old_value = as_text(old_value), new_value = as_text(new_value),
     success = if (ctx$engine == "sqlite") as.integer(isTRUE(success)) else isTRUE(success)
   )
+  if ("clinic_id" %in% audit_columns(ctx, pool)) vals$clinic_id <- as.integer(brass_clinic_id(pool))
   sql <- sprintf("INSERT INTO %s (%s) VALUES (%s)", ctx$config$audit_table,
                  paste(names(vals), collapse = ", "), paste(rep("?", length(vals)), collapse = ", "))
   n <- run_statement(ctx, sql, unname(vals), DBI::dbExecute, "audit")
@@ -70,6 +73,12 @@ brass_audit <- function(action, module, record_id = NULL, record_type = NULL,
 }
 
 #' Create the audit table if it does not exist
+#'
+#' Creates the table with a `clinic_id` column and an index on
+#' `(clinic_id, timestamp)`. On an existing table without `clinic_id` (made
+#' by an older BrassDB, or the CAIMS `audit_log`), adds the column; older
+#' rows keep it empty, and a sealed hash chain (see [brass_audit_chain_setup()])
+#' still verifies, because an empty `clinic_id` is left out of the hash.
 #'
 #' @param pool Pool name.
 #' @return `TRUE` invisibly.
@@ -81,15 +90,41 @@ brass_audit_setup <- function(pool = "default") {
     sprintf("CREATE TABLE IF NOT EXISTS %s (
       id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT DEFAULT CURRENT_TIMESTAMP,
       user_id INTEGER, username TEXT, action TEXT NOT NULL, module TEXT NOT NULL,
-      record_id INTEGER, record_type TEXT, old_value TEXT, new_value TEXT, success INTEGER DEFAULT 1)", tbl)
+      record_id INTEGER, record_type TEXT, old_value TEXT, new_value TEXT, success INTEGER DEFAULT 1,
+      clinic_id INTEGER)", tbl)
   } else {
     sprintf("CREATE TABLE IF NOT EXISTS %s (
       id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, timestamp TIMESTAMPTZ NOT NULL DEFAULT now(),
       user_id BIGINT, username TEXT, action TEXT NOT NULL, module TEXT NOT NULL,
-      record_id BIGINT, record_type TEXT, old_value TEXT, new_value TEXT, success BOOLEAN NOT NULL DEFAULT TRUE)", tbl)
+      record_id BIGINT, record_type TEXT, old_value TEXT, new_value TEXT, success BOOLEAN NOT NULL DEFAULT TRUE,
+      clinic_id INTEGER)", tbl)
   }
   brass_execute(ddl, pool = pool)
+  ctx$audit_cols <- NULL
+  if (!"clinic_id" %in% audit_columns(ctx, pool))
+    brass_execute(sprintf("ALTER TABLE %s ADD COLUMN clinic_id INTEGER", tbl), pool = pool)
+  brass_execute(sprintf("CREATE INDEX IF NOT EXISTS %s_clinic_time ON %s (clinic_id, timestamp)", tbl, tbl), pool = pool)
+  ctx$audit_cols <- NULL
   invisible(TRUE)
+}
+
+# Columns of the audit table, remembered for the pool (an empty answer is
+# asked again after a minute, so a table made later is found).
+audit_columns <- function(ctx, pool) {
+  a <- ctx$audit_cols
+  if (!is.null(a) && (length(a$cols) || difftime(Sys.time(), a$at, units = "secs") < 60)) return(a$cols)
+  tbl <- ctx$config$audit_table
+  cols <- with_connection(ctx, function(con) if (DBI::dbExistsTable(con, tbl)) DBI::dbListFields(con, tbl) else character())
+  ctx$audit_cols <- list(cols = cols, at = Sys.time())
+  cols
+}
+
+# An audit row, written only when the app has an audit table.
+audit_if_present <- function(action, module, record_id, success = TRUE, new_value = NULL, pool = "default") {
+  ctx <- get_ctx(pool)
+  if (!length(audit_columns(ctx, pool))) return(invisible(0L))
+  brass_audit(action, module, record_id = record_id, record_type = "document", new_value = new_value,
+              success = success, pool = pool)
 }
 
 as_scalar <- function(x, na) if (is.null(x) || !length(x)) na else x[[1]]

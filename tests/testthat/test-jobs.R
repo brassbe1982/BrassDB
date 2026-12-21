@@ -41,6 +41,65 @@ for (engine in test_engines()) {
     expect_equal(brass_job_worker(handlers, idle_exit = 0), 1)
     expect_equal(brass_job_status(later)$status, "done")
   })
+
+  test_that(paste0("[", engine, "] a job reports progress and stops when cancelled while running"), {
+    local_pool(engine)
+    brass_job_setup()
+    seen <- numeric()
+    handlers <- list(
+      steps = function(p, job) { for (i in 1:4) brass_job_progress(i / 4, sprintf("%d of 4", i)); "ok" },
+      endless = function(p, job) {
+        for (i in 1:100) {
+          if (i == 3) expect_true(brass_job_cancel(job$id))            # someone presses Cancel
+          brass_job_progress(i / 100)
+          seen <<- c(seen, i)
+        }
+        "never"
+      })
+    a <- brass_job_submit("steps")
+    b <- brass_job_submit("endless")
+    brass_job_worker(handlers, idle_exit = 0)
+    st <- brass_job_status(a)
+    expect_equal(st$status, "done"); expect_equal(st$progress, 1); expect_equal(st$progress_message, "4 of 4")
+    expect_false(is.na(st$heartbeat_at))
+    sb <- brass_job_status(b)
+    expect_equal(sb$status, "cancelled"); expect_equal(max(seen), 2); expect_equal(sb$attempts, 1)
+    expect_false(brass_job_cancel(b))                                   # already over
+    expect_silent(brass_job_progress(0.5))                              # outside a job: nothing happens
+  })
+
+  test_that(paste0("[", engine, "] recovery leaves a slow job alone while its worker lives"), {
+    local_pool(engine)
+    brass_job_setup()
+    id <- brass_job_submit("report")
+    me <- paste0(Sys.info()[["nodename"]], ":", Sys.getpid())
+    brass_execute("UPDATE brass_jobs SET status = 'running', worker = ?, started_at = '2000-01-01 00:00:00' WHERE id = ?", list(me, id))
+    if (engine == "postgres") {
+      # the worker's lock, held on its own connection as a live worker does
+      s <- pg_settings()
+      held <- do.call(DBI::dbConnect, c(list(RPostgres::Postgres()), s))
+      DBI::dbGetQuery(held, sprintf("SELECT pg_advisory_lock(%.0f)", BrassDB:::job_lock_key(id)))
+      expect_equal(brass_job_recover(stale_minutes = 5), 0)
+      DBI::dbDisconnect(held)                                           # the worker dies
+      Sys.sleep(0.2)
+    } else {
+      expect_equal(brass_job_recover(stale_minutes = 5), 0)             # this process is alive
+      brass_execute("UPDATE brass_jobs SET worker = ? WHERE id = ?", list(paste0(Sys.info()[["nodename"]], ":999999"), id))
+    }
+    expect_equal(brass_job_recover(stale_minutes = 5), 1)
+    expect_equal(brass_job_status(id)$status, "queued")
+  })
+
+  test_that(paste0("[", engine, "] an older jobs table gets the new columns from brass_job_setup()"), {
+    local_pool(engine)
+    brass_execute(sprintf("CREATE TABLE brass_jobs (%s, type TEXT NOT NULL, payload TEXT, status TEXT NOT NULL DEFAULT 'queued', priority INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3, run_after TEXT NOT NULL, result TEXT, error TEXT, worker TEXT,
+      clinic_id INTEGER, created_at TEXT NOT NULL, created_by TEXT, started_at TEXT, finished_at TEXT)", id_col(engine)))
+    id <- brass_job_submit("report")
+    expect_error(brass_job_status(id), "brass_job_setup", class = "brassdb_config")
+    brass_job_setup()
+    expect_equal(brass_job_status(id)$cancel_requested, 0L)
+  })
 }
 
 test_that("[postgres] three workers in separate processes run each of 60 jobs exactly once", {

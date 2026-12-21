@@ -91,6 +91,13 @@ always has its file, and every file matches its name.
 The store folder is \code{store}, or the option \code{brassdb.document_root}, or the
 environment variable \code{BRASSDB_DOCUMENT_ROOT}. Create the table with
 \code{\link[=brass_document_setup]{brass_document_setup()}} (or a migration).
+
+When the app has an audit table (\code{\link[=brass_audit_setup]{brass_audit_setup()}}), every store,
+read, delete and purge writes an audit row (\code{document_stored},
+\code{document_read}, \code{document_deleted}, \code{document_purged}, module
+\code{documents}), and so does a refusal by the access rule
+(\code{document_refused}, \code{success = FALSE}). Stores, deletes and purges are
+audited in the same transaction as the change.
 }
 \examples{
 brass_pool(brass_config("sqlite", path = tempfile(fileext = ".db")))

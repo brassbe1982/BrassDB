@@ -13,5 +13,9 @@ brass_audit_setup(pool = "default")
 \code{TRUE} invisibly.
 }
 \description{
-Create the audit table if it does not exist
+Creates the table with a \code{clinic_id} column and an index on
+\verb{(clinic_id, timestamp)}. On an existing table without \code{clinic_id} (made
+by an older BrassDB, or the CAIMS \code{audit_log}), adds the column; older
+rows keep it empty, and a sealed hash chain (see \code{\link[=brass_audit_chain_setup]{brass_audit_chain_setup()}})
+still verifies, because an empty \code{clinic_id} is left out of the hash.
 }

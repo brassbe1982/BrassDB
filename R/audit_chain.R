@@ -202,6 +202,9 @@ chain_select <- function(ctx, tbl, pool) {
 
 chain_hash <- function(prev, row) {
   row <- row[setdiff(names(row), "id")]
+  # clinic_id came in 0.12.0: left out while empty, so rows sealed before the
+  # column was added still verify
+  if ("clinic_id" %in% names(row) && is.na(row[["clinic_id"]][[1]])) row <- row[setdiff(names(row), "clinic_id")]
   v <- vapply(row, function(x) if (is.na(x[[1]])) "\u2400" else as.character(x[[1]]), "")
   txt <- paste0(prev, "\n", paste(names(v), v, sep = "=", collapse = "\u001f"))
   as.character(openssl::sha256(enc2utf8(txt)))
