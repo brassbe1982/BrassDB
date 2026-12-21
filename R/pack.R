@@ -345,8 +345,10 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     "  db:", sprintf("    image: postgres:%s", v$pg_version), "    restart: unless-stopped",
     "    environment:", "      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}", "      BRASS_OWNER_PASSWORD: ${BRASS_OWNER_PASSWORD}",
     "      BRASS_APP_PASSWORD: ${BRASS_APP_PASSWORD}", "      BRASS_BACKUP_PASSWORD: ${BRASS_BACKUP_PASSWORD}",
-    sprintf("    command: [\"postgres\", \"-c\", \"max_connections=%d\", \"-c\", \"wal_level=replica\", \"-c\", \"archive_mode=on\", \"-c\", \"archive_command=test ! -f /wal/%%f && cp %%p /wal/%%f\", \"-c\", \"archive_timeout=60\"]", as.integer(max_connections)),
-    "    volumes:", "      - pgdata:/var/lib/postgresql/data", "      - wal:/wal", sprintf("      - /opt/brass/%s/initdb:/docker-entrypoint-initdb.d:ro", app),
+    # no WAL archiving: without base backups and pruning the archive only fills
+    # the disk (16 MB a minute). Recovery is to the newest nightly backup.
+    sprintf("    command: [\"postgres\", \"-c\", \"max_connections=%d\"]", as.integer(max_connections)),
+    "    volumes:", "      - pgdata:/var/lib/postgresql/data", sprintf("      - /opt/brass/%s/initdb:/docker-entrypoint-initdb.d:ro", app),
     "    healthcheck:", "      test: [\"CMD-SHELL\", \"pg_isready -U postgres\"]", "      interval: 5s", "      timeout: 5s", "      retries: 20",
     unlist(lapply(services, app_service)),
     if (!is.null(worker)) c("  worker:", sprintf("    image: %s", image), "    restart: unless-stopped",
@@ -373,7 +375,7 @@ pack_compose <- function(v, services, worker, max_connections, http_port, extra_
     "    ports:", sprintf("      - \"%d:80\"", as.integer(http_port)),
     "    volumes:", sprintf("      - /opt/brass/%s/nginx.conf:/etc/nginx/conf.d/default.conf:ro", app),
     "    depends_on:", paste0("      - ", services),
-    "volumes:", "  pgdata:", "  wal:", "  documents:", "  analytics:")
+    "volumes:", "  pgdata:", "  documents:", "  analytics:")
 }
 
 pack_readme <- function(v, budget, ports, worker, tls) {
@@ -389,6 +391,10 @@ pack_readme <- function(v, budget, ports, worker, tls) {
     "A pack built or copied on Windows has no executable bit on its scripts: on the server run `chmod +x docker/*.sh systemd/*.sh` once before the steps here.", "",
     "Upgrade: copy the new pack beside the old one and run `sudo ./docker/upgrade.sh <old pack folder>` from the new one: backup, migrations, then one app process at a time; the database and nginx keep running.",
     "Rollback: from the old pack, `sudo ./docker/rollback.sh <new pack folder>`.", "",
+    "Packs built with BrassDB 0.11.2 or earlier archived the database log to a `wal` volume that is never emptied. After upgrading, free that space with `docker volume ls` and `docker volume rm <project>_wal`.", "",
+    "## Backups and recovery", "",
+    sprintf("A full database backup is taken every night and kept %s days. Recovery is to the newest backup: work entered since then is lost. Copy the backups off the server regularly; the document store and the analytics folder are not yet in them.",
+            v$backup_keep_days), "",
     "## Install natively on Ubuntu 24.04", "",
     "1. `sudo apt-get install -y r-base r-base-dev postgresql nginx curl libpq-dev libssl-dev libcurl4-openssl-dev libuv1-dev` (from the Ubuntu archive or a local mirror).",
     "2. From this folder: `sudo ./systemd/install.sh`. R packages install from `r-packages/` with no internet.",

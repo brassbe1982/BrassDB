@@ -1,3 +1,40 @@
+# BrassDB 0.11.3
+
+Fixes from the gap review of 21 December 2026.
+
+* The assistant's SQL check could be passed with statements that the
+  database reads differently from the check. Three are now closed, with
+  tests on every engine:
+  * A table named with its schema or database (`clinic.visits`,
+    `"main".visits`, `memory.main.visits`) reached past the views that hide
+    columns and filter clinics. Such names are refused on every engine; the
+    check reads the connection's schemas (`brass_chat_check_sql(schemas =)`).
+  * SQLite ends a comment at the first `*/`, the check assumed comments
+    nest: `SELECT * /* /* */ FROM other_table /* */` read any table. The
+    check now reads comments the way each engine does and returns the
+    statement without them, and that is the text that runs.
+  * On DuckDB extracts, a file named as text or as a quoted name
+    (`FROM '/path/visits.parquet'`) read every clinic, hidden columns,
+    other extracts and any file the process could read. Such names are
+    refused, and the assistant now has its own DuckDB reader that can open
+    no file but the extracts, loads no extension and cannot change its
+    settings. The platform's own `brass_analytics()` reader is unchanged.
+  * Escape strings (`E'...'`), whose end the check cannot place, are
+    refused; on PostgreSQL the assistant's transaction sets
+    `standard_conforming_strings = on`. SQLite `pragma_*` table functions,
+    and `postgres_*`, `mysql_*`, `odbc_*` and `st_read` on DuckDB, are
+    refused.
+* The Docker pack no longer turns on database log archiving. It copied a
+  16 MB file every minute into a volume nothing emptied, about 23 GB a day,
+  and with no base backup the files could not be replayed. Recovery is to
+  the newest nightly backup, as PACK.md now says in a "Backups and
+  recovery" section, which also explains how to free the old `wal` volume
+  after an upgrade. Point-in-time recovery comes with the recovery work of
+  0.12.0. `brass_doctor()` says what each archive setting protects.
+* CSV exports (`brass_export()`) put a `'` in front of a text cell that
+  starts with `=`, `+`, `-` or `@`, so a spreadsheet shows it instead of
+  running it as a formula.
+
 # BrassDB 0.11.2
 
 * The assistant tells the model how to get today's date from the database

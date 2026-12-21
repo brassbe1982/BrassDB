@@ -59,7 +59,9 @@ The job runs as the user who asked and, on PostgreSQL, in their clinic
 (see \code{\link[=brass_job_worker]{brass_job_worker()}}), so an export never holds rows they could not
 see on screen.
 
-Formats: \code{"csv"} (UTF-8 with a byte order mark, so Excel shows accents),
+Formats: \code{"csv"} (UTF-8 with a byte order mark, so Excel shows accents;
+a text cell that starts with \code{=}, \code{+}, \code{-} or \code{@} gets a \verb{'} in front so a
+spreadsheet does not run it as a formula),
 \code{"xlsx"} (needs the writexl package), \code{"parquet"} (needs duckdb; for
 analysis in R, Python or DuckDB).
 }

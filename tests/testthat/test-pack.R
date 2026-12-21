@@ -45,6 +45,10 @@ test_that("brass_pack writes a complete pack without data or secrets", {
   expect_equal(sum(grepl("^  app[0-9]+:$", compose)), 3L)
   expect_true(any(grepl("^  worker:$", compose)))
   expect_true(any(grepl("max_connections=60", compose)))
+  # no log archive that nothing prunes and nothing can replay
+  expect_false(any(grepl("archive_mode|/wal", compose)))
+  expect_false(any(grepl("^  wal:$", compose)))
+  expect_true(any(grepl("Recovery is to the newest backup", readLines(file.path(pack, "PACK.md")), fixed = TRUE)))
   expect_true(any(grepl("DEMO_MODE: \"on\"", compose, fixed = TRUE)))
   ng <- readLines(file.path(pack, "systemd", "nginx.conf"))
   expect_equal(sum(grepl("server 127\\.0\\.0\\.1:383[89]|server 127\\.0\\.0\\.1:3840", ng)), 3L)

@@ -52,3 +52,13 @@ test_that("a failed export reports its error", {
   r <- brass_export_result(id)
   expect_true(r$status %in% c("queued", "failed")); expect_match(r$error, "no_such_table")
 })
+
+test_that("CSV cells that a spreadsheet would run as formulas are neutralised", {
+  d <- data.frame(name = c("=HYPERLINK(\"http://x\")", "+33 1", "@SUM(A1)", "-2+3", "Awa", "-12.5", NA),
+                  n = c(-1, 2, 3, 4, 5, 6, 7), stringsAsFactors = FALSE)
+  f <- tempfile(fileext = ".csv")
+  BrassDB:::export_write(d, f, "csv")
+  back <- utils::read.csv(f, fileEncoding = "UTF-8-BOM", stringsAsFactors = FALSE)
+  expect_equal(back$name[1:6], c("'=HYPERLINK(\"http://x\")", "'+33 1", "'@SUM(A1)", "'-2+3", "Awa", "-12.5"))
+  expect_equal(back$n, d$n)
+})

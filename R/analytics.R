@@ -272,11 +272,14 @@ analytics_cache_set <- function(stamp, key, value) {
   .brass$analytics_cache <- c
 }
 
-analytics_reader <- function(a, clinic) {
+analytics_reader <- function(a, clinic, locked = FALSE) {
+  slot <- if (isTRUE(locked)) "analytics_ask_reader" else "analytics_reader"
   stamp <- analytics_stamp(a, clinic)
-  r <- .brass$analytics_reader
+  r <- .brass[[slot]]
   if (!is.null(r) && identical(r$stamp, stamp) && DBI::dbIsValid(r$con)) return(r$con)
-  analytics_close()
+  if (!is.null(r)) try(DBI::dbDisconnect(r$con, shutdown = TRUE), silent = TRUE)
+  .brass[[slot]] <- NULL
+  if (!isTRUE(locked)) .brass$analytics_cache <- NULL
   con <- analytics_writer()
   for (t in analytics_tables_present(a)) {
     f <- file.path(a$dir, paste0(t, ".parquet"))
@@ -284,14 +287,25 @@ analytics_reader <- function(a, clinic) {
     filter <- if (!is.na(clinic) && "clinic_id" %in% cols) sprintf(" WHERE clinic_id = %d", as.integer(clinic)) else ""
     DBI::dbExecute(con, sprintf("CREATE OR REPLACE VIEW %s AS SELECT * FROM read_parquet('%s')%s", dq(t), sq(f), filter))
   }
-  .brass$analytics_reader <- list(con = con, stamp = stamp)
+  if (isTRUE(locked)) {
+    # the assistant's reader: only the extracts can be read, no extension is
+    # loaded, and the settings cannot be changed back
+    DBI::dbExecute(con, "CREATE SCHEMA IF NOT EXISTS brass_ask")
+    DBI::dbExecute(con, sprintf("SET allowed_directories = ['%s']", sq(paste0(sub("[/\\\\]+$", "", a$dir), "/"))))
+    for (s in c("SET enable_external_access = false", "SET autoinstall_known_extensions = false",
+                "SET autoload_known_extensions = false", "SET lock_configuration = true"))
+      DBI::dbExecute(con, s)
+  }
+  .brass[[slot]] <- list(con = con, stamp = stamp)
   con
 }
 
 analytics_close <- function() {
-  r <- .brass$analytics_reader
-  if (!is.null(r)) try(DBI::dbDisconnect(r$con, shutdown = TRUE), silent = TRUE)
-  .brass$analytics_reader <- NULL
+  for (slot in c("analytics_reader", "analytics_ask_reader")) {
+    r <- .brass[[slot]]
+    if (!is.null(r)) try(DBI::dbDisconnect(r$con, shutdown = TRUE), silent = TRUE)
+    .brass[[slot]] <- NULL
+  }
   .brass$analytics_cache <- NULL
   invisible()
 }

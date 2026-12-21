@@ -8,7 +8,8 @@ brass_chat_check_sql(
   sql,
   allowed = character(),
   hidden = character(),
-  engine = c("postgres", "sqlite", "duckdb")
+  engine = c("postgres", "sqlite", "duckdb"),
+  schemas = character()
 )
 }
 \arguments{
@@ -22,9 +23,17 @@ that names any of them is refused. Tables whose name starts with
 
 \item{engine}{\code{"postgres"}, \code{"sqlite"} or \code{"duckdb"}: adds the engine's own
 dangerous functions and catalogues.}
+
+\item{schemas}{Names of the schemas and databases of the connection (for
+example from \code{pg_namespace}). A table named with any of them in front
+(\code{schema.table}) is refused, so the assistant always reads the filtered
+tables it was given. The engine's own (\code{main}, \code{temp}, \code{public}, ...)
+are always included.}
 }
 \value{
-The statement without a trailing semicolon, invisibly. A refusal is
+The statement with its comments removed and without a trailing
+semicolon, invisibly: run this text, not the original, so the database
+reads exactly what was checked. A refusal is
 an error of class \code{brassdb_chat_refused} whose message says why, in words
 that can be shown to the model so it can correct itself.
 }

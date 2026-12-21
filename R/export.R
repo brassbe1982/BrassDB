@@ -12,7 +12,9 @@
 #' (see [brass_job_worker()]), so an export never holds rows they could not
 #' see on screen.
 #'
-#' Formats: `"csv"` (UTF-8 with a byte order mark, so Excel shows accents),
+#' Formats: `"csv"` (UTF-8 with a byte order mark, so Excel shows accents;
+#' a text cell that starts with `=`, `+`, `-` or `@` gets a `'` in front so a
+#' spreadsheet does not run it as a formula),
 #' `"xlsx"` (needs the writexl package), `"parquet"` (needs duckdb; for
 #' analysis in R, Python or DuckDB).
 #'
@@ -98,6 +100,19 @@ export_check_format <- function(format) {
   invisible(TRUE)
 }
 
+# A text cell that starts with = + - @ (or a tab or carriage return) runs as a
+# formula when the file is opened in a spreadsheet: put a ' in front, as
+# OWASP advises. Plain numbers written as text ("-12.5") are left as they are.
+csv_neutralise <- function(data) {
+  for (n in names(data)) if (is.character(data[[n]]) || is.factor(data[[n]])) {
+    x <- as.character(data[[n]])
+    risky <- !is.na(x) & grepl("^[=+@\t\r-]", x) & !grepl("^[-+]?[0-9]+([.,][0-9]+)?$", x)
+    x[risky] <- paste0("'", x[risky])
+    data[[n]] <- x
+  }
+  data
+}
+
 export_write <- function(data, path, format) {
   # dates and times as text the user reads, not R's internal numbers
   for (n in names(data)) if (inherits(data[[n]], "POSIXt")) data[[n]] <- format(data[[n]], "%Y-%m-%d %H:%M:%S")
@@ -106,7 +121,7 @@ export_write <- function(data, path, format) {
       con <- file(path, open = "wb")
       on.exit(close(con), add = TRUE)
       writeBin(as.raw(c(0xEF, 0xBB, 0xBF)), con)
-      utils::write.csv(data, con, row.names = FALSE, na = "", fileEncoding = "UTF-8")
+      utils::write.csv(csv_neutralise(data), con, row.names = FALSE, na = "", fileEncoding = "UTF-8")
     },
     xlsx = writexl::write_xlsx(data, path),
     parquet = {

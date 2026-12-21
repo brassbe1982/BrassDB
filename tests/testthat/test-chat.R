@@ -77,6 +77,49 @@ test_that("the guard refuses writes, tricks and hidden tables", {
                class = "brassdb_chat_refused")
 })
 
+test_that("the guard runs the statement without its comments", {
+  out <- brass_chat_check_sql("SELECT * /* /* */ FROM visits /* */ -- note", allowed = "visits", engine = "sqlite")
+  expect_equal(out, "SELECT *   FROM visits")
+  expect_equal(brass_chat_check_sql("SELECT '/* kept */' AS x FROM visits", allowed = "visits"), "SELECT '/* kept */' AS x FROM visits")
+  # what the engine would read past a comment is checked, then run as checked
+  expect_error(brass_chat_check_sql("SELECT * /* /* */ FROM salaries /* */", allowed = "visits", hidden = "salaries", engine = "sqlite"),
+               class = "brassdb_chat_refused")
+})
+
+test_that("the guard refuses tables named with a schema or database", {
+  for (q in c("SELECT patient FROM clinic.visits", "SELECT patient FROM \"clinic\".\"visits\"", "SELECT patient FROM clinic . visits",
+              "SELECT patient FROM caims.clinic.visits", "SELECT * FROM public.visits"))
+    expect_error(brass_chat_check_sql(q, allowed = "visits", schemas = c("clinic", "caims")), class = "brassdb_chat_refused", info = q)
+  for (e in c("sqlite", "duckdb")) for (q in c("SELECT * FROM main.visits", "SELECT * FROM \"main\".visits", "SELECT * FROM temp.visits"))
+    expect_error(brass_chat_check_sql(q, allowed = "visits", engine = e), class = "brassdb_chat_refused", info = paste(e, q))
+  expect_error(brass_chat_check_sql("SELECT * FROM memory.main.visits", allowed = "visits", engine = "duckdb"), class = "brassdb_chat_refused")
+  expect_error(brass_chat_check_sql("SELECT * FROM brass_ask.visits", allowed = "visits", engine = "duckdb"), class = "brassdb_chat_refused")
+  # table.column and alias.column stay fine
+  expect_silent(brass_chat_check_sql("SELECT visits.fee, v.day, 1.5 * v.fee FROM visits v", allowed = "visits", schemas = "clinic"))
+})
+
+test_that("the guard refuses escape strings, whose end it cannot place", {
+  expect_error(brass_chat_check_sql("SELECT E'\\'' , patient FROM clinic.visits --'", allowed = "visits", schemas = "clinic"),
+               class = "brassdb_chat_refused")
+  expect_error(brass_chat_check_sql("SELECT e'x' FROM visits", allowed = "visits"), class = "brassdb_chat_refused")
+  expect_silent(brass_chat_check_sql("SELECT 'E' AS grade, type FROM visits", allowed = "visits"))
+})
+
+test_that("on DuckDB the guard refuses files named in place of tables", {
+  for (q in c("SELECT * FROM '/srv/extracts/visits.parquet'", "SELECT * FROM 'visits.parquet'", "SELECT * FROM \"/srv/extracts/visits.parquet\"",
+              "SELECT * FROM 'C:\\data\\x.csv'", "SELECT * FROM 'https://example.org/x.csv'", "SELECT * FROM visits, '/etc/passwd'",
+              "SELECT * FROM visits v JOIN 'other' o ON o.id = v.id", "SELECT * FROM ('x.csv')", "SELECT * FROM postgres_scan('host=x', 'public', 't')",
+              "SELECT * FROM 'brass_extracts.json'"))
+    expect_error(brass_chat_check_sql(q, allowed = "visits", engine = "duckdb"), class = "brassdb_chat_refused", info = q)
+  expect_silent(brass_chat_check_sql("SELECT strftime(day, '%Y/%m') AS m, 'total' AS label FROM visits WHERE day >= '2027-01-01'",
+                                     allowed = "visits", engine = "duckdb"))
+})
+
+test_that("SQLite table functions that read the schema are refused", {
+  expect_error(brass_chat_check_sql("SELECT * FROM pragma_table_info('salaries')", allowed = "visits", engine = "sqlite"),
+               class = "brassdb_chat_refused")
+})
+
 for (engine in test_engines()) {
   test_that(paste("the source reads, scopes and logs on", engine), {
     skip_if_no_querychat()
@@ -135,6 +178,27 @@ for (engine in test_engines()) {
       expect_error(with_chat_context(BrassDB:::chat_run(spec, "SELECT * FROM salaries", kind = "query", check = FALSE), clinic_id = 1),
                    class = "brassdb_chat_error")
     }
+  })
+
+  test_that(paste("hidden columns, other clinics and other tables stay out of reach on", engine), {
+    skip_if_no_querychat()
+    cfg <- chat_fixture(engine)
+    if (engine == "postgres") brass_clinic_scope("visits")
+    schema <- if (engine == "postgres") attr(cfg, "schema") else "main"
+    spec <- brass_chat_source_spec(c("visits", "doctors"), hide_columns = list(visits = "patient"))
+    run <- function(q) with_chat_context(BrassDB:::chat_run(spec, q, kind = "query", table = "visits"), clinic_id = 1)
+    expect_false("patient" %in% names(run("SELECT * FROM visits")))
+    tricks <- c(sprintf("SELECT patient, clinic_id FROM %s.visits", schema),
+                sprintf('SELECT patient FROM "%s"."visits"', schema),
+                "SELECT * /* /* */ FROM salaries /* */",
+                sprintf("SELECT id, clinic_id, patient /* /* */ FROM %s.visits /* */", schema),
+                sprintf("SELECT E'\\'' , patient FROM %s.visits --'", schema))
+    for (q in tricks) {
+      r <- tryCatch(run(q), error = function(e) e)
+      ok <- inherits(r, "error") || (!"patient" %in% names(r) && !"amount" %in% names(r) && all(r$clinic_id %in% 1))
+      expect_true(ok, info = q)
+    }
+    expect_equal(brass_query("SELECT COUNT(*) AS n FROM visits")$n, 3)
   })
 
   test_that(paste("privacy keeps values out of the schema on", engine), {
@@ -301,4 +365,17 @@ test_that("the assistant can run on DuckDB extracts", {
   expect_equal(nrow(df), 1)
   expect_false("patient" %in% names(df))
   expect_error(with_chat_context(src$execute_query("SELECT * FROM read_parquet('x.parquet')")), class = "brassdb_chat_refused")
+  # an extract named as a file, or through main., is refused; and past the guard
+  # the assistant's reader can open no file but the extracts
+  f <- file.path(BrassDB:::analytics_settings()$dir, "visits.parquet")
+  for (q in c(sprintf("SELECT * FROM '%s'", f), sprintf('SELECT * FROM "%s"', f), "SELECT patient FROM main.visits",
+              sprintf("SELECT * FROM '%s'", file.path(dirname(f), "salaries.parquet"))))
+    expect_error(with_chat_context(src$execute_query(q), clinic_id = 2), class = "brassdb_chat_refused", info = q)
+  other <- tempfile(fileext = ".csv"); writeLines("k,v\nkey,secret", other)
+  expect_error(with_chat_context(BrassDB:::chat_run(spec, sprintf("SELECT * FROM '%s'", other), kind = "query", check = FALSE)),
+               class = "brassdb_chat_error")
+  expect_error(with_chat_context(BrassDB:::chat_run(spec, "SET enable_external_access = true", kind = "query", check = FALSE)),
+               class = "brassdb_chat_error")
+  # the platform's own analytics reader is not locked
+  expect_equal(brass_analytics("SELECT COUNT(*) AS n FROM visits")$n, 3)
 })

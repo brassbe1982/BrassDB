@@ -509,7 +509,8 @@ chat_run <- function(spec, sql, kind, table = NA_character_, n = NULL, log = TRU
   rows <- NA_integer_
   info <- list(sql = sql, kind = kind, table = table, context = cx)
   res <- tryCatch({
-    if (isTRUE(check)) sql <- brass_chat_check_sql(sql, allowed = spec$tables, hidden = chat_hidden(spec), engine = spec$engine)
+    if (isTRUE(check)) sql <- brass_chat_check_sql(sql, allowed = spec$tables, hidden = chat_hidden(spec), engine = spec$engine,
+                                             schemas = chat_schemas(spec))
     if (is.function(spec$before_execute) && kind != "columns") spec$before_execute(info)
     limit <- n %||% spec$max_rows
     df <- chat_with_con(spec, cx$clinic_id, function(con) {
@@ -547,7 +548,8 @@ chat_with_con <- function(spec, clinic, f) {
   if (spec$engine == "duckdb") {
     a <- analytics_settings()
     clinic <- clinic %||% tryCatch(brass_clinic_id(spec$pool), error = function(e) NA_integer_)
-    con <- analytics_reader(a, if (is.null(clinic)) NA_integer_ else clinic)
+    # its own reader, with file access shut off except to the extracts
+    con <- analytics_reader(a, if (is.null(clinic)) NA_integer_ else clinic, locked = TRUE)
     if (!length(spec$hide)) return(f(con))
     DBI::dbExecute(con, "CREATE SCHEMA IF NOT EXISTS brass_ask")
     on.exit({
@@ -576,6 +578,8 @@ chat_with_con <- function(spec, clinic, f) {
       }
       DBI::dbExecute(con, "SET TRANSACTION READ ONLY")
       DBI::dbExecute(con, sprintf("SET LOCAL statement_timeout = %d", spec$timeout_ms))
+      # strings end where the checks think they end
+      DBI::dbExecute(con, "SET LOCAL standard_conforming_strings = on")
       if (!is.null(spec$role)) DBI::dbExecute(con, paste("SET LOCAL ROLE", dq(spec$role)))
       if (!is.null(clinic)) set_clinic_setting(con, clinic, local = TRUE)
       return(f(con))
@@ -639,6 +643,21 @@ chat_hidden <- function(spec) {
     spec$hidden_at <- now
   }
   spec$hidden
+}
+
+# Schemas and databases of the assistant's connection: a table named with one
+# of them in front is refused (it would reach past the filtered views).
+chat_schemas <- function(spec) {
+  now <- as.numeric(Sys.time())
+  if (!is.null(spec$schemas) && now - (spec$schemas_at %||% 0) <= 300) return(spec$schemas)
+  s <- tryCatch(switch(spec$engine,
+    postgres = brass_with_connection(function(con) c(DBI::dbGetQuery(con, "SELECT nspname AS s FROM pg_namespace")$s,
+                                                      DBI::dbGetQuery(con, "SELECT current_database() AS s")$s), pool = spec$pool),
+    sqlite = brass_with_connection(function(con) DBI::dbGetQuery(con, "PRAGMA database_list")$name, pool = spec$pool),
+    duckdb = character()), error = function(e) character())
+  spec$schemas <- unique(tolower(s))
+  spec$schemas_at <- now
+  spec$schemas
 }
 
 # Per-session context set by brass_chat_server(), else the process's actor.

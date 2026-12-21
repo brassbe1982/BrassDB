@@ -22,7 +22,14 @@
 #'   `brass_` are always refused.
 #' @param engine `"postgres"`, `"sqlite"` or `"duckdb"`: adds the engine's own
 #'   dangerous functions and catalogues.
-#' @return The statement without a trailing semicolon, invisibly. A refusal is
+#' @param schemas Names of the schemas and databases of the connection (for
+#'   example from `pg_namespace`). A table named with any of them in front
+#'   (`schema.table`) is refused, so the assistant always reads the filtered
+#'   tables it was given. The engine's own (`main`, `temp`, `public`, ...)
+#'   are always included.
+#' @return The statement with its comments removed and without a trailing
+#'   semicolon, invisibly: run this text, not the original, so the database
+#'   reads exactly what was checked. A refusal is
 #'   an error of class `brassdb_chat_refused` whose message says why, in words
 #'   that can be shown to the model so it can correct itself.
 #' @export
@@ -31,14 +38,15 @@
 #' try(brass_chat_check_sql("DELETE FROM visits", allowed = "visits"))
 #' try(brass_chat_check_sql("SELECT * FROM users", allowed = "visits", hidden = "users"))
 brass_chat_check_sql <- function(sql, allowed = character(), hidden = character(),
-                                 engine = c("postgres", "sqlite", "duckdb")) {
+                                 engine = c("postgres", "sqlite", "duckdb"), schemas = character()) {
   engine <- match.arg(engine)
   if (!is.character(sql) || length(sql) != 1L || is.na(sql) || !nzchar(trimws(sql)))
     chat_refuse("The query is empty.")
   if (nchar(sql) > 20000L) chat_refuse("The query is longer than 20,000 characters.")
-  lex <- chat_lex(sql)
+  lex <- chat_lex(sql, nest = engine != "sqlite")
   if (lex$dollar) chat_refuse("Dollar-quoted text is not accepted. Use ordinary 'single-quoted' strings.")
   if (lex$unicode_escape) chat_refuse("Unicode-escaped identifiers or strings (U&) are not accepted.")
+  if (lex$escape_string) chat_refuse("Escape strings (E'...') are not accepted. Use ordinary 'single-quoted' strings.")
   code <- lex$code
   # one statement: a semicolon may only end the text
   body <- sub(";[[:space:]]*$", "", code)
@@ -56,8 +64,21 @@ brass_chat_check_sql <- function(sql, allowed = character(), hidden = character(
   }
   if (grepl("\\bfor\\s+(no\\s+key\\s+|key\\s+)?(update|share)\\b", tolower(body)))
     chat_refuse("Row locks (FOR UPDATE / FOR SHARE) are not accepted.")
-  if (engine == "sqlite" && grepl("\\b(main|temp)\\s*\\.", tolower(body)))
-    chat_refuse("Name tables without a schema (no main. or temp.).")
+  # schema.table would reach past the filtered views the assistant is given
+  schemas <- unique(tolower(c(schemas, chat_engine_schemas(engine))))
+  schemas <- schemas[nzchar(schemas) & !schemas %in% tolower(allowed)]
+  qualified <- unique(unlist(regmatches(tolower(body), gregexpr("[a-z0-9_$]+(?=\\s*\\.)", tolower(body), perl = TRUE))))
+  qualified <- qualified[!grepl("^[0-9]", qualified)]
+  bad_schema <- intersect(qualified, schemas)
+  if (length(bad_schema))
+    chat_refuse(sprintf("Name tables without a schema or database in front (%s.): use the table names as given.", bad_schema[1]))
+  if (engine == "duckdb") {
+    # DuckDB reads a file named as text, or as a quoted name, in place of a table
+    path_like <- function(x) grepl("parquet|brass_extracts|://|^\\s*[/\\\\~.]|^[a-z]:[/\\\\]", x, ignore.case = TRUE)
+    if (any(grepl("[/\\\\.:*?]", lex$quoted)) || any(path_like(lex$literals)) ||
+        grepl("\\b(from|join)[([:space:]]*''", tolower(body)))
+      chat_refuse("Files cannot be read: name only the tables you were given, and write no path or file name in quotes.")
+  }
   fun <- chat_denied_functions(engine)
   badf <- unique(words[words %in% fun$exact | grepl(fun$pattern, words)])
   if (length(badf)) {
@@ -72,8 +93,15 @@ brass_chat_check_sql <- function(sql, allowed = character(), hidden = character(
                         paste(hit, collapse = ", "),
                         if (length(allowed)) paste(allowed, collapse = ", ") else "none"))
   }
-  invisible(trimws(sub(";[[:space:]]*$", "", sql)))
+  invisible(trimws(sub(";[[:space:]]*$", "", lex$clean)))
 }
+
+# Schemas and databases every connection of the engine has.
+chat_engine_schemas <- function(engine)
+  switch(engine,
+         postgres = c("public", "pg_catalog", "information_schema", "pg_toast"),
+         sqlite = c("main", "temp"),
+         duckdb = c("main", "temp", "system", "memory", "brass_ask", "information_schema", "pg_catalog"))
 
 chat_refuse <- function(message) brass_abort(message, class = c("brassdb_chat_refused", "brassdb_chat"))
 
@@ -94,35 +122,46 @@ chat_denied_functions <- function(engine) {
               "database_to_xml_and_xmlschema", "schema_to_xml_and_xmlschema", "lo_import", "lo_export",
               "lo_get", "lo_put", "lo_open", "lo_from_bytea", "lo_unlink", "txid_current", "nextval", "setval",
               "glob", "sniff_csv", "inet_server_addr", "inet_client_addr")
-  pattern <- "^(pg_|dblink|read_|parquet_|duckdb_|sqlite_|iceberg_|delta_scan|json_execute|query$|query_table|http|s3)"
+  pattern <- "^(pg_|dblink|read_|parquet_|duckdb_|sqlite_|pragma_|iceberg_|delta_scan|json_execute|query$|query_table|http|s3|postgres_|mysql_|odbc_|st_read)"
   list(exact = common, pattern = pattern)
 }
 
-# Strip string literals and comments; keep quoted identifiers (unquoted, lower-cased).
-chat_lex <- function(sql) {
+# Read the statement the way the engines do. Returns
+# * `code`: comments and string literals blanked, quoted identifiers unquoted
+#   (non-alphanumerics as `_`), for the word checks;
+# * `clean`: the statement with its comments removed and everything else
+#   verbatim: this, not the original, is what runs, so an engine that reads
+#   comments differently (SQLite does not nest them, PostgreSQL does) never
+#   sees text the checks did not;
+# * `literals` and `quoted`: the text of each string literal and quoted name.
+chat_lex <- function(sql, nest = TRUE) {
   chars <- strsplit(sql, "", fixed = TRUE)[[1]]
   n <- length(chars)
   out <- character(n)
+  keep <- character(n)                                   # `clean`, char by char
+  literals <- character()
+  quoted <- character()
   i <- 1L
   dollar <- FALSE
   unicode <- FALSE
+  escape_string <- FALSE
   while (i <= n) {
     ch <- chars[i]
     nx <- if (i < n) chars[i + 1L] else ""
     if (ch == "-" && nx == "-") {                         # line comment
       while (i <= n && chars[i] != "\n") i <- i + 1L
-      out[i - 1L] <- " "
+      out[i - 1L] <- " "; keep[i - 1L] <- " "
       next
     }
-    if (ch == "/" && nx == "*") {                         # block comment (nests in PostgreSQL)
+    if (ch == "/" && nx == "*") {                         # block comment (nests in PostgreSQL and DuckDB, not SQLite)
       depth <- 1L
       i <- i + 2L
       while (i <= n && depth > 0L) {
-        if (chars[i] == "/" && i < n && chars[i + 1L] == "*") { depth <- depth + 1L; i <- i + 2L; next }
+        if (nest && chars[i] == "/" && i < n && chars[i + 1L] == "*") { depth <- depth + 1L; i <- i + 2L; next }
         if (chars[i] == "*" && i < n && chars[i + 1L] == "/") { depth <- depth - 1L; i <- i + 2L; next }
         i <- i + 1L
       }
-      out[i - 1L] <- " "
+      out[i - 1L] <- " "; keep[i - 1L] <- " "
       next
     }
     if ((ch == "U" || ch == "u") && nx == "&") unicode <- TRUE
@@ -134,6 +173,9 @@ chat_lex <- function(sql) {
       if (j <= n && chars[j] == "$" && j == i + 1L) dollar <- TRUE
     }
     if (ch == "'") {                                      # string literal ('' escapes)
+      # E'...' reads backslash escapes: its end is not where '' rules put it
+      if (i > 1L && chars[i - 1L] %in% c("E", "e") && (i == 2L || !grepl("[A-Za-z0-9_$]", chars[i - 2L]))) escape_string <- TRUE
+      s0 <- i
       i <- i + 1L
       while (i <= n) {
         if (chars[i] == "'") {
@@ -142,6 +184,9 @@ chat_lex <- function(sql) {
         }
         i <- i + 1L
       }
+      e <- min(i, n)
+      literals <- c(literals, gsub("''", "'", paste(chars[seq.int(s0 + 1L, length.out = max(0L, e - s0 - 1L))], collapse = ""), fixed = TRUE))
+      keep[s0:e] <- chars[s0:e]
       out[i] <- " '' "
       i <- i + 1L
       next
@@ -158,14 +203,18 @@ chat_lex <- function(sql) {
         buf <- c(buf, chars[j])
         j <- j + 1L
       }
+      quoted <- c(quoted, paste(buf, collapse = ""))
+      keep[i:min(j, n)] <- chars[i:min(j, n)]
       out[i] <- paste0(" ", gsub("[^A-Za-z0-9_]", "_", paste(buf, collapse = "")), " ")
       i <- j + 1L
       next
     }
     out[i] <- ch
+    keep[i] <- ch
     i <- i + 1L
   }
-  list(code = paste(out, collapse = ""), dollar = dollar, unicode_escape = unicode)
+  list(code = paste(out, collapse = ""), clean = trimws(paste(keep, collapse = "")), literals = literals, quoted = quoted,
+       dollar = dollar, unicode_escape = unicode, escape_string = escape_string)
 }
 
 chat_words <- function(code) {

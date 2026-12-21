@@ -70,14 +70,14 @@ brass_doctor <- function(pool = "default", migrations = NULL, backup_dir = NULL,
     })
     safely("wal_archive", function() {
       mode <- q1("SELECT current_setting('archive_mode') AS m")$m
-      if (mode == "off") return(add("wal_archive", "warn", "archive_mode is off: no point-in-time recovery"))
+      if (mode == "off") return(add("wal_archive", "warn", "archive_mode is off: recovery is to the newest backup only, not to a chosen time"))
       up <- q1("SELECT EXTRACT(EPOCH FROM now() - pg_postmaster_start_time()) AS s")$s
       a <- q1("SELECT archived_count, failed_count, last_archived_time, last_failed_time, now() AS now FROM pg_stat_archiver")
       age <- if (is.na(a$last_archived_time)) Inf else as.numeric(difftime(a$now, a$last_archived_time, units = "mins"))
       failing <- !is.na(a$last_failed_time) && (is.na(a$last_archived_time) || a$last_failed_time > a$last_archived_time)
       fresh <- !is.finite(age) && up < 600   # a server started minutes ago may not have filled a segment yet
       add("wal_archive", if (failing) "fail" else if (fresh) "ok" else if (age > 60) "warn" else "ok",
-          sprintf("%s archived, %s failed, last %s", a$archived_count, a$failed_count,
+          sprintf("%s archived, %s failed, last %s; a chosen-time restore also needs a base backup (pg_basebackup)", a$archived_count, a$failed_count,
                   if (is.finite(age)) sprintf("%.0f min ago", age) else "never"))
     })
   } else {
