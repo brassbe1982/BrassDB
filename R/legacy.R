@@ -152,10 +152,14 @@ brass_close_path <- function(path) {
 }
 
 path_pool_name <- function(path) {
-  # normalise the folder, which exists, rather than the file, which may not
-  # yet: on Windows normalizePath() expands short names such as RUNNER~1 only
-  # for paths that exist, so one file would otherwise get two pool names
-  p <- file.path(normalizePath(dirname(path), winslash = "/", mustWork = FALSE), basename(path))
+  # A file that exists is normalised whole. One that does not exist yet is
+  # normalised through its folder: on Windows normalizePath() expands short
+  # names such as RUNNER~1 only for paths that exist, so the file would get a
+  # second pool name once created. Windows file names ignore letter case, so
+  # the name does too: one file, one pool.
+  p <- if (file.exists(path)) normalizePath(path, winslash = "/", mustWork = FALSE)
+       else file.path(normalizePath(dirname(path), winslash = "/", mustWork = FALSE), basename(path))
+  if (.Platform$OS.type == "windows") p <- tolower(p)
   paste0(if (is.null(getOption("brassdb.sqlite_to_postgres"))) "sqlite:" else "pgfile:", p)
 }
 

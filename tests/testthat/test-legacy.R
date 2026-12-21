@@ -159,3 +159,17 @@ test_that("a second writer waits for BEGIN IMMEDIATE instead of failing", {
   expect_true(bg$get_result())
   expect_equal(n_rows(path), 2)
 })
+
+test_that("one SQLite file gets one pool, before and after it exists and in any letter case on Windows", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "CaseTest.db")
+  before <- brass_pool_for(path)
+  withr::defer(brass_close_path(path))
+  brass_execute("CREATE TABLE t (v INTEGER)", pool = before)
+  expect_true(file.exists(path))
+  expect_identical(brass_pool_for(path), before)
+  expect_identical(brass_pool_for(file.path(dir, ".", "CaseTest.db")), before)
+  skip_on_os(c("mac", "linux", "solaris"))
+  expect_identical(brass_pool_for(file.path(dir, "casetest.db")), before)
+  expect_identical(brass_pool_for(toupper(path)), before)
+})
