@@ -35,10 +35,25 @@ if (length(need)) {
 # `--cran-only` skips them (the Docker image installs them in a later layer).
 local_dir <- file.path(dir, "local")
 order <- file.path(local_dir, "ORDER")
+# CRAN packages still missing whose own dependencies are all installed now
+# (shiny once the bslib fork is in): a later local package may need them.
+ready_cran <- function() {
+  have <- rownames(utils::installed.packages(lib.loc = .libPaths()))
+  missing <- setdiff(rownames(avail), have)
+  deps <- tools::package_dependencies(missing, db = avail, which = c("Depends", "Imports", "LinkingTo"))
+  missing[vapply(deps, function(d) all(d %in% c(have, rownames(utils::installed.packages(priority = "base")))), logical(1))]
+}
 if (!"--cran-only" %in% args && file.exists(order)) for (f in readLines(order)) {
   pkg <- sub("_.*$", "", f); ver <- sub("^[^_]+_(.*)\\.tar\\.gz$", "\\1", f)
   now <- utils::installed.packages(lib.loc = lib)[, "Version"][pkg]
   if (is.na(now) || now != ver) {
+    for (round in 1:3) {
+      wait <- ready_cran()
+      if (!length(wait)) break
+      message("Installing ", length(wait), " R packages that needed a local package: ", paste(wait, collapse = ", "))
+      utils::install.packages(wait, lib = lib, repos = paste0("file://", dir), type = "source",
+                              Ncpus = max(1L, parallel::detectCores() - 1L), quiet = TRUE)
+    }
     message("Installing ", pkg, " ", ver)
     utils::install.packages(file.path(local_dir, f), lib = lib, repos = NULL, type = "source", quiet = TRUE)
   }

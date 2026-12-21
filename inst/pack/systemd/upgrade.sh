@@ -27,6 +27,9 @@ for port in {{ports}}; do
   echo "process $port: up"
 done
 {{worker_restart}}
+# Ubuntu's own default site also claims port 80 as default_server: remove its
+# link (the file stays in sites-available) so the browser gets this app.
+rm -f /etc/nginx/sites-enabled/default
 cp systemd/nginx.conf /etc/nginx/sites-available/{{app}}.conf
 nginx -t && systemctl reload nginx
 ( cd "$REL" && R_LIBS_SITE=/srv/{{app}}/library Rscript scripts/doctor.R )

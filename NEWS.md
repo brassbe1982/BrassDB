@@ -1,3 +1,21 @@
+# BrassDB 0.12.2
+
+Two pack fixes found by running both install targets end to end with a
+platform that signs in with BrassDB.enterprise and uses BRASS's bslib
+frontier build (bench/systemd_pack_0122.csv).
+
+* The pack's `install.R` installs a CRAN package that needs one of your own
+  packages (shiny needs the bslib fork) as soon as that package is in, before
+  the next of your own packages. Before, BrassDB.enterprise came before
+  shiny and the install stopped, in the Docker image and on a native server.
+* Native (systemd) target: nginx serves the app as `default_server` and
+  `install.sh` / `upgrade.sh` remove the link to Ubuntu's own default site,
+  which otherwise answered requests by IP address with "Welcome to nginx".
+  `install.sh` now ends by checking the app through nginx.
+* The systemd target ran end to end on a clean Ubuntu 24.04 (r-base 4.3.3,
+  PostgreSQL 16): install, first administrator, sign-in with an
+  authenticator code, services after a restart, backups.
+
 # BrassDB 0.12.1
 
 Release C of the gap review of 21 December 2026, BrassDB's side: platforms

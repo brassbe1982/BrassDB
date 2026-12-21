@@ -84,7 +84,11 @@ test_that("TLS settings reach the native nginx config", {
   pack <- brass_pack(app, out, app = "demo", version = "2", processes = 2, download = FALSE,
                      http_port = 443, tls_cert = "/etc/ssl/demo.crt", tls_key = "/etc/ssl/demo.key")
   ng <- readLines(file.path(pack, "systemd", "nginx.conf"))
-  expect_true(any(grepl("listen 443 ssl http2;", ng, fixed = TRUE)))
+  # default_server: Ubuntu's own default site must not answer instead of the app
+  expect_true(any(grepl("listen 443 ssl http2 default_server;", ng, fixed = TRUE)))
+  inst <- readLines(file.path(pack, "systemd", "install.sh"))
+  expect_true(any(grepl("rm -f /etc/nginx/sites-enabled/default", inst, fixed = TRUE)))
+  expect_true(any(grepl("does not serve the app", inst, fixed = TRUE)))
   expect_true(any(grepl("ssl_certificate /etc/ssl/demo.crt;", ng, fixed = TRUE)))
   # over TLS: the routing cookie is Secure, and every location sends HSTS
   expect_true(any(grepl("brass_route=$brass_route; Path=/; HttpOnly; Secure; SameSite=Lax", ng, fixed = TRUE)))
@@ -289,4 +293,34 @@ test_that("brass_pg_settings scales with memory and connections", {
                c("4096MB", "12288MB", "40MB", "819MB"))
   expect_equal(unname(brass_pg_settings(2, 500)["work_mem"]), "4MB")
   expect_error(brass_pg_settings(0), class = "brassdb_config")
+})
+
+test_that("a CRAN package that needs a local fork installs before the local package that needs it", {
+  # shiny needs bslib, the pack carries BRASS's bslib fork, and BrassDB.enterprise
+  # needs shiny: shiny must install between the fork and BrassDB.enterprise.
+  skip_on_cran()
+  root <- withr::local_tempdir()
+  make_pkg <- function(name, imports = NULL, dest) {
+    d <- file.path(root, "build", name); dir.create(file.path(d, "R"), recursive = TRUE)
+    writeLines(c(paste0("Package: ", name), "Version: 0.1.0", "Title: Test", "Description: Test package.",
+                 "License: MIT", "Authors@R: person('A', 'B', role = c('aut', 'cre'), email = 'a@b.c')",
+                 if (length(imports)) paste0("Imports: ", imports)), file.path(d, "DESCRIPTION"))
+    writeLines(if (length(imports)) paste0("import(", imports, ")") else "", file.path(d, "NAMESPACE"))
+    writeLines(sprintf("%s_hello <- function() '%s'", name, name), file.path(d, "R", "f.R"))
+    dir.create(dest, recursive = TRUE, showWarnings = FALSE)
+    withr::with_dir(dest, system2(file.path(R.home("bin"), "R"), c("CMD", "build", "--no-manual", shQuote(d)),
+                                  stdout = FALSE, stderr = FALSE))
+  }
+  pk <- file.path(root, "r-packages")
+  make_pkg("brassforkbase", dest = file.path(pk, "local"))
+  make_pkg("brasscranmid", imports = "brassforkbase", dest = file.path(pk, "src", "contrib"))
+  make_pkg("brasslocaltop", imports = "brasscranmid", dest = file.path(pk, "local"))
+  writeLines(c("brassforkbase_0.1.0.tar.gz", "brasslocaltop_0.1.0.tar.gz"), file.path(pk, "local", "ORDER"))
+  file.copy(system.file("pack", "install.R", package = "BrassDB"), file.path(pk, "install.R"))
+  lib <- file.path(root, "lib")
+  out <- system2(file.path(R.home("bin"), "Rscript"), c(shQuote(file.path(pk, "install.R")), shQuote(pk), shQuote(lib)),
+                 stdout = TRUE, stderr = TRUE)
+  expect_true(all(c("brassforkbase", "brasscranmid", "brasslocaltop") %in% rownames(installed.packages(lib.loc = lib))),
+              info = paste(out, collapse = "\n"))
+  expect_true(any(grepl("needed a local package: brasscranmid", out)))
 })

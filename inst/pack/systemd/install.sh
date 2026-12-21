@@ -73,6 +73,9 @@ systemctl enable --now {{app}}.target {{app}}-backup.timer
 systemctl restart {{unit_list}}
 {{worker_start}}
 
+# Ubuntu's own default site also claims port 80 as default_server: remove its
+# link (the file stays in sites-available) so the browser gets this app.
+rm -f /etc/nginx/sites-enabled/default
 cp systemd/nginx.conf /etc/nginx/sites-available/{{app}}.conf
 ln -sfn /etc/nginx/sites-available/{{app}}.conf /etc/nginx/sites-enabled/{{app}}.conf
 nginx -t && systemctl reload nginx
@@ -86,6 +89,10 @@ for port in {{ports}}; do
     exit 1; }
   echo "process $port: up"
 done
+# and through nginx, as a browser reaches it
+page=$(curl -fsS "http://127.0.0.1:{{http_port}}/" 2>/dev/null || curl -fsSk "https://127.0.0.1:{{http_port}}/" 2>/dev/null || true)
+echo "$page" | grep -qi shiny || { echo "nginx on port {{http_port}} does not serve the app. Check: nginx -T | grep -n listen"; exit 1; }
+echo "nginx on port {{http_port}}: serves the app"
 # a first backup now, so the server is never without one until 02:00
 systemctl start {{app}}-backup.service
 ( cd "$REL" && R_LIBS_SITE=/srv/{{app}}/library Rscript scripts/doctor.R )

@@ -1,0 +1,12 @@
+step,target,result,detail
+server,Ubuntu 24.04 (debootstrap) + systemd PID 1,ok,"r-base 4.3.3, PostgreSQL 16.16, nginx from the Ubuntu archive as PACK.md lists"
+pack,platform kit (enterprise sign-in + bslib 0.12.0.9016 frontier),ok,"local packages BrassDB 0.12.1, bslib 0.12.0.9016, BrassDB.enterprise 0.5.0"
+install.sh (0.12.1 installer),systemd,FAIL,"BrassDB.enterprise did not install: shiny waited for the bslib fork and was retried only after all local packages"
+install.sh (0.12.2 installer),systemd,ok,"shiny installed between bslib and BrassDB.enterprise; 54 R packages; 6 migrations; doctor 11 ok 1 warn (wal_archive off by default)"
+browser via nginx (0.12.1 nginx config),systemd,FAIL,"requests by IP reached Ubuntu's default site (Welcome to nginx), not the app"
+browser via nginx (0.12.2 nginx config),systemd,ok,"default_server + default site link removed; install.sh now checks the app through nginx"
+first admin,systemd,ok,"admin.R create-admin with the env file and runuser as documented"
+sign-in,systemd,ok,"temporary password, forced change, MFA enrolment (TOTP), HttpOnly SameSite=Strict cookie, reload resumes, rail shows admin panels, cockpit in French, 0 CSP errors"
+services,systemd,ok,"fclinic@3838, fclinic@3839, worker, backup timer (02:00), nginx, postgresql@16-main active; first backup written"
+restart,systemd,ok,"after a full container restart all services came back and nginx served the app; manual backup run OK"
+docker pack same platform,docker,ok,"image builds with the 0.12.2 installer (0.12.1 failed the same way), doctor 11 ok 1 warn, sign-in + MFA + cockpit through nginx"

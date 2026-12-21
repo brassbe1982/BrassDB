@@ -15,3 +15,5 @@ docs/
 inst/doc
 # git bundles kept beside the sources for delivery
 *.bundle
+tests/testthat/_problems/
+tests/testthat/testthat-problems.rds
