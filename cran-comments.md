@@ -9,15 +9,15 @@ This is a new submission: the first CRAN release of BrassDB.
 * GitHub Actions: ubuntu-latest (R release, with PostgreSQL) and
   windows-latest (R release).
 * Windows 11, R 4.6: `R CMD check --as-cran` on the maintainer's computer.
-* win-builder: R-devel.
+* win-builder: R-devel (2026-12-18 r91115 ucrt), 1 NOTE.
 
 ## R CMD check results
 
 0 errors | 0 warnings | 1 note
 
 * "New submission."
-* The URLs in DESCRIPTION point to the GitHub repository and its pkgdown site,
-  published together with this submission.
+* "reactives" in DESCRIPTION is not misspelled: it is the standard term for
+  reactive expressions in 'shiny'.
 
 ## Notes for the reviewers
 
