@@ -33,10 +33,13 @@ jobs:
       - name: Start PostgreSQL (Ubuntu)
         if: matrix.config.postgres
         run: |
+          # the server's major version must match the runner's pg_dump (backup tests)
+          PGV=$(pg_dump --version | grep -oE '[0-9]+' | head -1)
+          echo "pg_dump major version: $PGV"
           docker run -d --name brassdb-pg -p 5432:5432 \
             -e POSTGRES_PASSWORD=brassdb_ci -e POSTGRES_DB=brassdb_test \
             --health-cmd "pg_isready -U postgres" --health-interval 2s \
-            postgres:19
+            "postgres:$PGV"
           for i in $(seq 1 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' brassdb-pg)" = "healthy" ] && break
             sleep 2

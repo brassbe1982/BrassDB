@@ -4,10 +4,12 @@ This is a new submission: the first CRAN release of BrassDB.
 
 ## Test environments
 
-* Ubuntu 24.04, R 4.6.2: `R CMD check --as-cran`, with and without a
-  PostgreSQL 16 server for the tests that need one.
-* Windows 11, R 4.6: `devtools::check()` on the maintainer's computer.
-* win-builder (R-devel and R-release).
+* Ubuntu 24.04, R 4.6.2: `R CMD check --as-cran`, without a database server
+  (as on CRAN) and with PostgreSQL 16 for the tests that need one.
+* GitHub Actions: ubuntu-latest (R release, with PostgreSQL) and
+  windows-latest (R release).
+* Windows 11, R 4.6: `R CMD check --as-cran` on the maintainer's computer.
+* win-builder: R-devel.
 
 ## R CMD check results
 

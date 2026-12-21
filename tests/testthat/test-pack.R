@@ -278,7 +278,9 @@ test_that("a pack with recovery to a point in time, TLS and database settings wi
   expect_true(any(grepl("Recovery to a point in time is on", md, fixed = TRUE)))
   expect_true(any(grepl("https://<server>:8443/", md, fixed = TRUE)))
   # every script parses
-  if (nzchar(Sys.which("bash"))) for (f in grep("\\.sh$", files, value = TRUE))
+  # bash -n on the scripts; skipped where bash is missing or is Windows' WSL launcher without a distribution
+  bash_ok <- .Platform$OS.type == "unix" && nzchar(Sys.which("bash"))
+  if (bash_ok) for (f in grep("\\.sh$", files, value = TRUE))
     expect_equal(system2("bash", c("-n", shQuote(file.path(pack, f))), stdout = FALSE, stderr = FALSE), 0L, info = f)
   # settings that would break the archive are refused
   expect_error(brass_pack(app, out, app = "demo", version = "2.0.1", download = FALSE, pitr = TRUE,

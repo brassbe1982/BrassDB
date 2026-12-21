@@ -34,6 +34,7 @@ test_that("a new platform is written with its parts and placeholders filled", {
 test_that("the new platform's own tests pass on SQLite, with and without BrassDB.enterprise", {
   skip_on_cran()
   skip_if_not_installed("callr"); skip_if_not_installed("bslib"); skip_if_not_installed("shiny")
+  skip_if_not_installed("brand.yml")
   for (ent in c(FALSE, if (nzchar(system.file(package = "BrassDB.enterprise"))) TRUE)) {
     p <- file.path(withr::local_tempdir(), "pharma")
     brass_new_platform(p, "pharma", enterprise = ent)

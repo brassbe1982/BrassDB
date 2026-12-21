@@ -5,7 +5,8 @@ for (engine in test_engines()) {
                           if (engine == "sqlite") "TEXT" else "TIMESTAMPTZ", if (engine == "sqlite") "INTEGER" else "BOOLEAN"))
     brass_execute(sprintf("INSERT INTO ev (at, flag) VALUES (%s, %s)", brass_sql_now(), brass_sql_bool(TRUE)))
     brass_execute(sprintf("INSERT INTO ev (at, flag) VALUES (?, %s)", brass_sql_bool(FALSE)), list("2026-01-15 10:30:00"))
-    today <- format(Sys.Date())
+    # the database's own today: SQLite's date('now') is in UTC, Sys.Date() is local
+    today <- format(as.Date(brass_query(sprintf("SELECT %s AS d", brass_sql_today()))$d))
     got <- brass_query(sprintf("SELECT %s AS d FROM ev WHERE %s = %s", brass_sql_date("at"), brass_sql_date("at"), brass_sql_today()))
     expect_equal(nrow(got), 1)
     expect_equal(format(as.Date(got$d)), today)
